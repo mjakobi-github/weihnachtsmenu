@@ -30,6 +30,7 @@ import { batchStatic, disposeUnused } from './batch.js';
 import { TIERS, QualityGovernor, FramePacer, guessTier, forcedTier, bloomSize, pixelRatioFor } from './quality.js';
 import { WALK, STAND, PIANO_STAND, ARMCHAIR_STAND, move as moveWalk, stepToward, pickFloor, findPath, prepareWalk } from './walk.js';
 import { createKeyboard } from './keyboard.js';
+import { lightCandles } from './candles.js';
 
 // ============================================================================ Gast und Menü
 const params = new URLSearchParams(location.search);
@@ -128,6 +129,7 @@ function webglAvailable() {
 const sound = new SoundScape();
 
 async function boot() {
+  const candles = lightCandles(ui.loader);
   const [menuResult] = await Promise.all([loadMenu(), loadFonts()]);
   if (menuResult.error) { showBrokenLink(); return; }
   ui.introName.textContent = guestName || 'zum Weihnachtsmahl';
@@ -148,6 +150,7 @@ async function boot() {
   const app = new App();
   if (import.meta.env.DEV) window.__app = app;
   await app.init();
+  await candles.finish();
   show(ui.loader, false);
   show(ui.intro, true);
 }
