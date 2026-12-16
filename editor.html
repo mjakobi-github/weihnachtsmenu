@@ -1,0 +1,89 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="theme-color" content="#0b0706" />
+  <title>Menü erstellen · Weihnachtsmenü</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Ccircle cx='32' cy='32' r='26' fill='%238a1414'/%3E%3Cpath d='M32 14l4.5 12.5L49 28l-10 8 3.5 13L32 41.5 21.5 49 25 36l-10-8 12.5-1.5z' fill='%23d8b56a'/%3E%3C/svg%3E" />
+</head>
+<body>
+  <header class="ed-head">
+    <p class="ed-kicker">Weihnachtsmenü</p>
+    <h1>Menü erstellen</h1>
+    <p class="ed-lead">Gänge eintragen, Link oder QR-Code erzeugen, verschicken oder auf die Tischkarte drucken.
+      Das Menü steckt komplett im Link und wird auf keinen Server hochgeladen.</p>
+  </header>
+
+  <main class="ed-main">
+    <form id="form" class="ed-form" autocomplete="off">
+      <fieldset>
+        <legend>Kopf</legend>
+        <label>Überschrift klein <input name="kicker" maxlength="80" placeholder="Anno Domini MMXXVI" /></label>
+        <label>Titel <input name="title" maxlength="60" placeholder="Weihnachtsmenü" /></label>
+        <label>Anlass <input name="date" maxlength="80" placeholder="zum Heiligen Abend" /></label>
+      </fieldset>
+
+      <fieldset>
+        <legend>Gänge</legend>
+        <div id="courses"></div>
+        <button type="button" id="addCourse" class="ed-btn ghost">+ Gang hinzufügen</button>
+      </fieldset>
+
+      <fieldset>
+        <legend>Schluss</legend>
+        <label>Gruß <input name="footer" maxlength="120" placeholder="Frohe Weihnachten" /></label>
+        <label>Hinweis <input name="footnote" maxlength="240" placeholder="Bitte sprecht uns bei Unverträglichkeiten an." /></label>
+      </fieldset>
+
+      <fieldset>
+        <legend>Persönlich <span class="opt">(optional)</span></legend>
+        <label>Monogramm im Siegel <input name="monogramm" maxlength="2" placeholder="leer = Stern" /></label>
+        <label>Name des Gastes <input name="gast" maxlength="32" placeholder="leer = ohne Namen" /></label>
+      </fieldset>
+    </form>
+
+    <aside class="ed-side">
+      <section class="ed-result">
+        <h2>Link &amp; QR-Code</h2>
+        <div id="qr" class="ed-qr" aria-label="QR-Code"></div>
+        <p id="qrInfo" class="ed-info"></p>
+        <div class="ed-link"><input id="link" readonly aria-label="Link zum Menü" /></div>
+        <div class="ed-actions">
+          <button type="button" id="copyBtn" class="ed-btn">Link kopieren</button>
+          <button type="button" id="shareBtn" class="ed-btn" hidden>Teilen</button>
+          <a id="openLink" class="ed-btn" target="_blank" rel="noopener">Ansehen</a>
+          <button type="button" id="pngBtn" class="ed-btn ghost">QR als Bild</button>
+          <button type="button" id="jsonBtn" class="ed-btn ghost" title="Für den eigenen Server: ersetzt public/menu.json">menu.json</button>
+        </div>
+      </section>
+      <section class="ed-preview">
+        <h2>Vorschau</h2>
+        <article id="preview" class="menu-card"></article>
+      </section>
+    </aside>
+  </main>
+
+  <template id="courseTpl">
+    <div class="ed-course">
+      <div class="ed-course-head">
+        <span class="ed-num"></span>
+        <button type="button" data-act="up" aria-label="nach oben">↑</button>
+        <button type="button" data-act="down" aria-label="nach unten">↓</button>
+        <button type="button" data-act="del" aria-label="Gang entfernen">✕</button>
+      </div>
+      <label>Gang <input data-f="label" maxlength="40" placeholder="Vorspeise" /></label>
+      <label>Gericht <input data-f="dish" maxlength="120" placeholder="Geräucherte Forelle" /></label>
+      <label>Beschreibung <input data-f="desc" maxlength="240" /></label>
+      <label>Alternative <input data-f="alt" maxlength="240" placeholder="oder: …" /></label>
+      <div class="ed-row">
+        <label>Wein <input data-f="wine" maxlength="120" /></label>
+        <label>Kennzeichen <input data-f="tag" maxlength="30" placeholder="vegetarisch" list="tags" /></label>
+      </div>
+    </div>
+  </template>
+  <datalist id="tags"><option value="vegetarisch"></option><option value="vegan"></option><option value="glutenfrei"></option><option value="laktosefrei"></option></datalist>
+
+  <script type="module" src="/src/editor.js"></script>
+</body>
+</html>

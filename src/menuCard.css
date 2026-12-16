@@ -1,0 +1,158 @@
+/* Gemeinsam für Seite und Editor: Farben, Schriften, Menükarte */
+:root {
+  --gold: #d8b56a;
+  --gold-light: #f1dca4;
+  --gold-dark: #8a6a2c;
+  --ink: #2b1a10;
+  --ink-soft: #5a3f2a;
+  --wine: #6e1218;
+  --bg: #0b0706;
+  --serif: 'Cormorant Garamond', 'Times New Roman', serif;
+  --fell: 'IM Fell English', 'Cormorant Garamond', serif;
+  --fell-sc: 'IM Fell English SC', 'IM Fell English', serif;
+  --script: 'Pinyon Script', cursive;
+}
+
+.menu-card {
+  position: relative;
+  width: min(100%, 470px);
+  flex-shrink: 0;
+  padding: 2.6rem 1.9rem 2.4rem;
+  color: var(--ink);
+  background-color: #efe3c8;
+  background-size: cover;
+  box-shadow: 0 24px 60px rgba(0,0,0,.7), 0 0 0 1px rgba(80, 50, 20, .25);
+  text-align: center;
+  transform: translateY(14px) scale(.985);
+  transition: transform 1.1s cubic-bezier(.2,.7,.2,1);
+}
+.menu-card::before {
+  content: '';
+  position: absolute;
+  inset: 12px;
+  border: 1.5px solid rgba(138, 106, 44, .8);
+  outline: 1px solid rgba(138, 106, 44, .55);
+  outline-offset: -6px;
+  pointer-events: none;
+}
+.menu-card .corner {
+  position: absolute; width: 46px; height: 46px; pointer-events: none;
+  color: #8a6a2c;
+}
+.menu-card .corner.tl { top: 5px; left: 5px; }
+.menu-card .corner.tr { top: 5px; right: 5px; transform: scaleX(-1); }
+.menu-card .corner.bl { bottom: 5px; left: 5px; transform: scaleY(-1); }
+.menu-card .corner.br { bottom: 5px; right: 5px; transform: scale(-1, -1); }
+
+.menu-card .m-kicker {
+  font-family: var(--fell-sc);
+  letter-spacing: .3em;
+  font-size: .78rem;
+  color: var(--wine);
+  margin: .3rem 0 0;
+}
+.menu-card h2 {
+  font-family: var(--script);
+  font-weight: 400;
+  font-size: clamp(2.5rem, 11vw, 3.3rem);
+  line-height: 1.05;
+  margin: .2rem 0 .1rem;
+  color: #3a1a0e;
+}
+.menu-card .m-date {
+  font-family: var(--fell);
+  font-style: italic;
+  font-size: 1rem;
+  color: var(--ink-soft);
+  margin: 0;
+}
+.menu-card .m-guest {
+  font-family: var(--fell);
+  font-style: italic;
+  font-size: .95rem;
+  color: var(--wine);
+  margin: .7rem 0 0;
+}
+.menu-card .divider { display: block; width: 150px; height: 22px; margin: 1.1rem auto; color: #8a6a2c; }
+.menu-card .divider.small { width: 70px; height: 12px; margin: 1.05rem auto; opacity: .8; }
+
+.course { margin: 0; }
+.course h3 {
+  font-family: var(--fell-sc);
+  font-weight: 400;
+  font-size: .86rem;
+  letter-spacing: .3em;
+  color: var(--wine);
+  margin: 0 0 .35rem;
+}
+.course .dish {
+  font-family: var(--serif);
+  font-weight: 500;
+  font-size: 1.24rem;
+  line-height: 1.28;
+  margin: 0;
+  color: #24150c;
+}
+.course .desc {
+  font-family: var(--serif);
+  font-style: italic;
+  font-size: 1.02rem;
+  line-height: 1.3;
+  margin: .2rem 0 0;
+  color: var(--ink-soft);
+}
+.course .tag {
+  display: inline-block;
+  font-family: var(--fell-sc);
+  font-size: .7rem;
+  letter-spacing: .18em;
+  color: #3e5a2a;
+  border: 1px solid rgba(62, 90, 42, .5);
+  border-radius: 20px;
+  padding: .05rem .55rem .12rem .7rem;
+  margin-top: .4rem;
+}
+.course .alt {
+  font-family: var(--serif);
+  font-style: italic;
+  font-size: .96rem;
+  margin: .45rem 0 0;
+  color: #3e5a2a;
+}
+.course .wine {
+  font-family: var(--fell);
+  font-style: italic;
+  font-size: .92rem;
+  color: #7a4a22;
+  margin: .45rem 0 0;
+}
+.course .wine::before { content: '❧ '; font-style: normal; }
+
+.menu-card .m-footer {
+  font-family: var(--script);
+  font-size: 1.9rem;
+  color: #3a1a0e;
+  margin: .4rem 0 0;
+}
+.menu-card .m-footnote {
+  font-family: var(--fell);
+  font-style: italic;
+  font-size: .85rem;
+  color: var(--ink-soft);
+  margin: .3rem 0 0;
+}
+
+.menu-card .m-example {
+  font-family: var(--fell-sc);
+  font-size: .72rem;
+  letter-spacing: .2em;
+  color: var(--wine);
+  border: 1px dashed rgba(110, 18, 24, .45);
+  border-radius: 3px;
+  padding: .3rem .6rem;
+  margin: 0 auto .9rem;
+  width: fit-content;
+}
+.menu-card .m-example a { color: inherit; }
+
+#closeMenuBtn { margin-top: 1.6rem; flex-shrink: 0; }

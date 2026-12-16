@@ -1,0 +1,47 @@
+{
+  "beispiel": true,
+  "kicker": "Anno Domini MMXXVI",
+  "title": "Weihnachtsmenü",
+  "date": "zum Heiligen Abend",
+  "courses": [
+    {
+      "label": "Zum Empfang",
+      "dish": "Crémant mit Holunderblüte",
+      "desc": "dazu ein Gruß aus der Küche"
+    },
+    {
+      "label": "Vorspeise",
+      "dish": "Geräucherte Forelle",
+      "desc": "auf Rote-Bete-Carpaccio mit Meerrettichschaum",
+      "wine": "Riesling Kabinett, Mosel"
+    },
+    {
+      "label": "Suppe",
+      "dish": "Maronencremesuppe",
+      "desc": "mit Trüffelöl und gerösteten Haselnüssen",
+      "tag": "vegetarisch"
+    },
+    {
+      "label": "Hauptgang",
+      "dish": "Rosa gebratene Entenbrust",
+      "desc": "Apfelrotkohl, Kartoffelklöße und Orangenjus",
+      "alt": "oder: gefüllter Butternusskürbis mit Maronen und Cranberrys",
+      "wine": "Spätburgunder, Baden"
+    },
+    {
+      "label": "Dessert",
+      "dish": "Lebkuchen-Parfait",
+      "desc": "mit warmen Glühweinkirschen",
+      "wine": "Beerenauslese"
+    },
+    {
+      "label": "Zum Ausklang",
+      "dish": "Kaffee & Weihnachtsgebäck",
+      "desc": "und eine Feuerzangenbowle am Kamin"
+    }
+  ],
+  "footer": "Frohe Weihnachten",
+  "footnote": "Bitte sprecht uns bei Unverträglichkeiten an.",
+  "monogramm": "",
+  "gast": ""
+}

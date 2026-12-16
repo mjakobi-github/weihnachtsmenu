@@ -1,0 +1,762 @@
+import '@fontsource/cormorant-garamond/400.css';
+import '@fontsource/cormorant-garamond/400-italic.css';
+import '@fontsource/cormorant-garamond/500.css';
+import '@fontsource/im-fell-english/400.css';
+import '@fontsource/im-fell-english/400-italic.css';
+import '@fontsource/im-fell-english-sc/400.css';
+import '@fontsource/pinyon-script/400.css';
+import './menuCard.css';
+import './style.css';
+
+import * as THREE from 'three';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
+
+import { resolveMenu } from './menuSource.js';
+import { buildMenuCardHTML } from './menuCard.js';
+import EXAMPLE_MENU from '../public/menu.json';
+import * as T from './textures.js';
+import { buildRoom, TABLE, DOOR, FIREPLACE, ROOM } from './room.js';
+import { setupFireShadows, bakeContactShadow, captureRoomEnvironment } from './lighting.js';
+import { buildTree } from './tree.js';
+import { buildEnvelope, ENV, CARD } from './envelope.js';
+import { shaderTime, FinishShader } from './effects.js';
+import { SoundScape } from './audio.js';
+import { tween, wait, updateTweens, ease, clamp, damp, lerp } from './util.js';
+
+// ============================================================================ Gast und Menü
+const params = new URLSearchParams(location.search);
+const urlGuest = (params.get('gast') || params.get('name') || '').trim().slice(0, 32);
+let guestName = urlGuest;
+let MENU = null;
+let SEAL_MONOGRAM = '';
+let MENU_IS_EXAMPLE = false;
+
+async function loadMenu() {
+  const r = await resolveMenu({
+    hash: location.hash,
+    loadFile: async () => {
+      const res = await fetch('./menu.json', { cache: 'no-cache' });
+      if (!res.ok) throw new Error(res.status);
+      return res.json();
+    },
+    storage: (() => { try { return window.localStorage; } catch { return null; } })(),
+    fallback: EXAMPLE_MENU,
+  });
+  MENU = r.menu;
+  SEAL_MONOGRAM = r.monogram;
+  MENU_IS_EXAMPLE = r.source === 'example';
+  guestName = urlGuest || r.guest || '';
+  return r;
+}
+
+const $ = (id) => document.getElementById(id);
+const ui = {
+  loader: $('loader'), intro: $('intro'), introName: $('introName'), introKicker: $('introKicker'), introNote: $('introNote'), enter: $('enterBtn'), skip: $('skipBtn'),
+  hint: $('hint'), controls: $('controls'), music: $('musicBtn'), sound: $('soundBtn'), fs: $('fsBtn'),
+  menu: $('menu'), menuCard: $('menuCard'), closeMenu: $('closeMenuBtn'),
+};
+const show = (el, on = true) => el.classList.toggle('visible', on);
+
+function setHint(text, sub = '') {
+  if (!text) { show(ui.hint, false); return; }
+  ui.hint.innerHTML = '';
+  const main = document.createElement('div');
+  main.textContent = text;
+  ui.hint.appendChild(main);
+  if (sub) {
+    const s = document.createElement('div');
+    s.textContent = sub;
+    s.style.cssText = 'font-size:.82rem;opacity:.7;margin-top:.25rem;text-align:center';
+    ui.hint.appendChild(s);
+  }
+  main.style.textAlign = 'center';
+  show(ui.hint, true);
+}
+
+// ============================================================================ HTML-Menükarte
+const CORNER_SVG = `<svg viewBox="0 0 46 46" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"><path d="M3 43C3 18 8 6 22 4c9-1 16 0 21-1"/><path d="M10 30c0-14 9-17 14-12 3 3 0 7-3 5"/><path d="M30 10C16 10 12 19 16 24"/><circle cx="7" cy="7" r="2" fill="currentColor" stroke="none"/></svg>`;
+const DIVIDER_SVG = `<svg class="divider" viewBox="0 0 150 22" fill="none" stroke="currentColor" stroke-width="1.1" stroke-linecap="round"><path d="M63 11c-9-6-17 6-27 0H4M87 11c9-6 17 6 27 0h32"/><circle cx="48" cy="8.5" r="3.4"/><circle cx="102" cy="8.5" r="3.4"/><path d="M75 4l5 7-5 7-5-7z" fill="currentColor"/></svg>`;
+const DOTS_SVG = `<svg class="divider small" viewBox="0 0 70 12" fill="currentColor"><circle cx="23" cy="6" r="1.8"/><circle cx="35" cy="6" r="2.6"/><circle cx="47" cy="6" r="1.8"/></svg>`;
+
+function buildMenuHTML() {
+  const el = ui.menuCard;
+  const paper = T.paperCanvas(600, 860, { color: '#efe3c8', seed: 51, edge: 0.2 });
+  el.style.backgroundImage = `url(${paper.toDataURL('image/jpeg', 0.86)})`;
+  el.innerHTML = buildMenuCardHTML(MENU, guestName, { example: MENU_IS_EXAMPLE });
+}
+
+function showBrokenLink() {
+  show(ui.loader, false);
+  ui.introKicker.textContent = 'Verzeihung';
+  ui.introName.textContent = 'Dieser Link ist unvollständig';
+  ui.introNote.textContent = 'Bitte den QR-Code noch einmal scannen oder den Link erneut öffnen.';
+  ui.introNote.hidden = false;
+  ui.enter.hidden = true;
+  ui.skip.hidden = true;
+  show(ui.intro, true);
+}
+
+// ============================================================================ Start
+async function loadFonts() {
+  const specs = [
+    `400 60px "Pinyon Script"`, `400 30px "IM Fell English"`, `italic 400 30px "IM Fell English"`,
+    `400 30px "IM Fell English SC"`, `500 30px "Cormorant Garamond"`, `italic 400 30px "Cormorant Garamond"`, `400 30px "Cormorant Garamond"`,
+  ];
+  try {
+    await Promise.race([
+      Promise.all(specs.map((s) => document.fonts.load(s, 'AaÄäÖöÜüß'))),
+      new Promise((r) => setTimeout(r, 4000)),
+    ]);
+  } catch (e) { /* Schriften optional */ }
+}
+
+function webglAvailable() {
+  try {
+    const c = document.createElement('canvas');
+    return !!(c.getContext('webgl2') || c.getContext('webgl'));
+  } catch { return false; }
+}
+
+const sound = new SoundScape();
+
+async function boot() {
+  const [menuResult] = await Promise.all([loadMenu(), loadFonts()]);
+  if (menuResult.error) { showBrokenLink(); return; }
+  ui.introName.textContent = guestName || 'zum Weihnachtsmahl';
+  if (MENU_IS_EXAMPLE) {
+    ui.introNote.innerHTML = 'Beispielmenü – <a href="./editor.html">eigenes Menü erstellen</a>';
+    ui.introNote.hidden = false;
+  }
+  buildMenuHTML();
+
+  if (!webglAvailable()) {
+    document.body.classList.add('no-webgl');
+    show(ui.loader, false);
+    openHtmlMenu();
+    return;
+  }
+  // Ein Frame Luft, damit der Loader sichtbar ist, bevor die Texturen gerechnet werden
+  await new Promise((r) => requestAnimationFrame(() => setTimeout(r, 30)));
+  const app = new App();
+  if (import.meta.env.DEV) window.__app = app;
+  await app.init();
+  show(ui.loader, false);
+  show(ui.intro, true);
+}
+
+// ============================================================================ Die Anwendung
+class App {
+  constructor() {
+    this.state = 'loading';
+    this.look = { yaw: 0, pitch: 0, tYaw: 0, tPitch: 0 };
+    this.base = { pos: new THREE.Vector3(), yaw: 0, pitch: 0 };
+    this.cam = { pos: new THREE.Vector3(0, 1.62, DOOR.z + 3.4), yaw: 0, pitch: 0 };
+    this.bob = 0;
+    this.doorK = 0;
+    this.timer = new THREE.Timer();
+    this.frameTimes = [];
+    this.quality = 2;
+  }
+
+  async init() {
+    const canvas = $('scene');
+    const renderer = (this.renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance', stencil: false }));
+    this.pixelRatio = Math.min(window.devicePixelRatio || 1, 2);
+    renderer.setPixelRatio(this.pixelRatio);
+    renderer.setSize(window.innerWidth, window.innerHeight, false);
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.15;
+    renderer.outputColorSpace = THREE.SRGBColorSpace;
+    T.setMaxAnisotropy(renderer.capabilities.getMaxAnisotropy());
+
+    const scene = (this.scene = new THREE.Scene());
+    scene.background = new THREE.Color(0x050302);
+    scene.fog = new THREE.FogExp2(0x0a0604, 0.035);
+
+    this.camera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.02, 60);
+    scene.add(this.camera);
+    // sanftes Licht „aus der Hand“, nur beim Lesen aktiv
+    this.handLight = new THREE.PointLight(0xffc890, 0, 0, 2);
+    this.handLight.position.set(0.12, 0.18, 0.05);
+    this.camera.add(this.handLight);
+
+    // Warme Umgebung für Spiegelungen auf Messing, Gold und Kugeln
+    const pmrem = new THREE.PMREMGenerator(renderer);
+    const envScene = new THREE.Scene();
+    envScene.background = new THREE.Color(0x080403);
+    const glow = (color, x, y, z, s) => {
+      const m = new THREE.Mesh(new THREE.BoxGeometry(s, s, s), new THREE.MeshBasicMaterial({ color }));
+      m.position.set(x, y, z);
+      envScene.add(m);
+    };
+    glow(new THREE.Color(6, 2.5, 0.8), 0, -0.5, -4, 2);
+    glow(new THREE.Color(1.5, 0.9, 0.5), -3, 1, -2, 1.2);
+    glow(new THREE.Color(0.8, 0.5, 0.3), 2, 2.5, 2, 1.5);
+    glow(new THREE.Color(0.3, 0.35, 0.5), 4, 1, -1, 1.2);
+    scene.environment = pmrem.fromScene(envScene, 0.04).texture;
+    scene.environmentIntensity = 0.6;
+
+    const room = (this.room = buildRoom({ scene, pixelRatio: this.pixelRatio }));
+    const tree = (this.tree = buildTree({ scene, pixelRatio: this.pixelRatio, glowTex: room.glowTex }));
+    this.updaters = [...room.updaters, ...tree.updaters];
+    this.pixelRatioTargets = [...room.pixelRatioTargets, ...tree.pixelRatioTargets];
+
+    // Schatten des Kaminfeuers, gebackene Kontaktschatten und echte Raumspiegelung
+    this.fireLight = room.fireLight;
+    this.fireLightBase = room.fireLight.position.clone();
+    this.shadowFlicker = true;
+    this.shadowFrame = 0;
+    setupFireShadows(renderer, scene, room.fireLight);
+    bakeContactShadow(renderer, scene, {
+      center: new THREE.Vector3(0, 0.0075, 0), width: ROOM.w, depth: ROOM.d, height: 0.5, res: 1024, blur: 3.2, opacity: 0.92,
+    });
+    bakeContactShadow(renderer, scene, {
+      center: new THREE.Vector3(TABLE.x, room.tableTopY + 0.0006, TABLE.z), width: TABLE.r * 2, depth: TABLE.r * 2,
+      height: 0.2, res: 512, blur: 2.2, opacity: 0.85, circle: true,
+    });
+    captureRoomEnvironment(renderer, scene, new THREE.Vector3(TABLE.x, 1.55, TABLE.z + 0.2), { intensity: 0.9 });
+    renderer.shadowMap.needsUpdate = true;
+
+    // Umschlag auf dem Teller
+    this.envelope = buildEnvelope({ guestName, monogram: SEAL_MONOGRAM, menu: MENU });
+    scene.add(this.envelope.root);
+    this.placeEnvelopeOnTable();
+    // dezenter Lichtschein, der zum Antippen einlädt
+    this.envGlow = new THREE.Mesh(new THREE.PlaneGeometry(0.36, 0.44), new THREE.MeshBasicMaterial({
+      map: room.glowTex, color: 0xffb060, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false,
+    }));
+    this.envGlow.rotation.x = -Math.PI / 2;
+    this.envGlow.position.copy(this.envTablePos).add(new THREE.Vector3(0, -0.004, 0));
+    scene.add(this.envGlow);
+
+    // Nachbearbeitung
+    const size = renderer.getDrawingBufferSize(new THREE.Vector2());
+    const rt = new THREE.WebGLRenderTarget(size.x, size.y, { type: THREE.HalfFloatType, samples: 4 });
+    const composer = (this.composer = new EffectComposer(renderer, rt));
+    composer.setPixelRatio(this.pixelRatio);
+    composer.setSize(window.innerWidth, window.innerHeight);
+    composer.addPass(new RenderPass(scene, this.camera));
+    this.bloom = new UnrealBloomPass(new THREE.Vector2(window.innerWidth / 2, window.innerHeight / 2), 0.42, 0.5, 0.95);
+    composer.addPass(this.bloom);
+    composer.addPass(new OutputPass());
+    this.finish = new ShaderPass(FinishShader);
+    this.finish.uniforms.uFade.value = 0;
+    composer.addPass(this.finish);
+
+    this.resize();
+    window.addEventListener('resize', () => this.resize());
+    window.addEventListener('orientationchange', () => setTimeout(() => this.resize(), 200));
+    this.setupInput();
+    this.setupUI();
+
+    // Startposition: im Flur vor der Tür
+    this.cam.pos.set(0, 1.55, DOOR.z + 4.1);
+    this.setLookAt(this.cam, this.cam.pos, new THREE.Vector3(0, 1.3, DOOR.z));
+    this.room.door.setOpen(0);
+
+    // Shader vorkompilieren, damit es beim Start nicht ruckelt
+    renderer.compile(scene, this.camera);
+    this.state = 'door';
+    renderer.setAnimationLoop((ts) => this.frame(ts));
+    tween(2.2, (k) => (this.finish.uniforms.uFade.value = k), ease.outCubic);
+  }
+
+  // ---------------------------------------------------------------- Kamera
+  setLookAt(target, from, to) {
+    const d = new THREE.Vector3().subVectors(to, from).normalize();
+    target.yaw = Math.atan2(-d.x, -d.z);
+    target.pitch = Math.asin(clamp(d.y, -1, 1));
+  }
+
+  applyCamera() {
+    const c = this.camera;
+    c.position.copy(this.cam.pos);
+    if (this.bobAmp) c.position.y += (Math.abs(Math.sin(this.bob * Math.PI)) - 0.5) * 0.022 * this.bobAmp;
+    const e = new THREE.Euler(this.cam.pitch + this.look.pitch, this.cam.yaw + this.look.yaw, 0, 'YXZ');
+    c.quaternion.setFromEuler(e);
+  }
+
+  resize() {
+    const w = window.innerWidth, h = window.innerHeight;
+    const aspect = w / h;
+    this.camera.aspect = aspect;
+    // Hochformat: weiterer vertikaler Blickwinkel, damit genug vom Raum sichtbar ist
+    this.camera.fov = aspect < 1 ? clamp(lerp(66, 56, aspect), 54, 68) : clamp(56 - (aspect - 1) * 8, 44, 56);
+    this.camera.updateProjectionMatrix();
+    this.renderer.setPixelRatio(this.pixelRatio);
+    this.renderer.setSize(w, h, false);
+    this.composer.setPixelRatio(this.pixelRatio);
+    this.composer.setSize(w, h);
+    for (const m of this.pixelRatioTargets) m.uniforms.uPixelRatio.value = this.pixelRatio;
+    if (this.state === 'table' || this.state === 'cardOnTable') this.computeSeat();
+  }
+
+  // Sitzposition am Tisch; Neigung so, dass der Umschlag im unteren Bilddrittel liegt
+  computeSeat() {
+    const pos = new THREE.Vector3(TABLE.x, 1.27, TABLE.z + 1.2);
+    const halfV = THREE.MathUtils.degToRad(this.camera.fov / 2);
+    const toEnv = new THREE.Vector3().subVectors(this.envTablePos, pos);
+    const envPitch = Math.atan2(toEnv.y, Math.hypot(toEnv.x, toEnv.z));
+    const seat = { pos, yaw: 0, pitch: envPitch + halfV * 0.45 };
+    this.base = seat;
+    return seat;
+  }
+
+  // ---------------------------------------------------------------- Umschlag
+  placeEnvelopeOnTable() {
+    const env = this.envelope;
+    this.envTablePos = new THREE.Vector3(TABLE.x + 0.005, TABLE.h + 0.0215, TABLE.z + 0.38);
+    env.root.position.copy(this.envTablePos);
+    // Adressseite nach oben, Oberkante vom Betrachter weg
+    const q = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, -1).normalize(), Math.PI);
+    const yaw = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), -0.06);
+    env.root.quaternion.copy(yaw.multiply(q));
+    this.envTableQuat = env.root.quaternion.clone();
+  }
+
+  // Entfernung vor der Kamera, in der ein Objekt (w×h) den Bildschirm zu „fill“ ausfüllt
+  fitDistance(w, h, fill) {
+    const vh = 2 * Math.tan(THREE.MathUtils.degToRad(this.camera.fov / 2));
+    const vw = vh * this.camera.aspect;
+    return Math.max(h / (vh * fill), w / (vw * fill));
+  }
+
+  poseInFront(dist, offsetY = 0) {
+    const cam = this.camera;
+    const fwd = new THREE.Vector3(0, 0, -1).applyQuaternion(cam.quaternion);
+    const up = new THREE.Vector3(0, 1, 0).applyQuaternion(cam.quaternion);
+    return { pos: cam.position.clone().addScaledVector(fwd, dist).addScaledVector(up, offsetY), quat: cam.quaternion.clone() };
+  }
+
+  async openEnvelope() {
+    if (this.state !== 'table') return;
+    this.state = 'opening';
+    setHint('');
+    const env = this.envelope;
+    // Blick sanft zurück zur Mitte
+    const y0 = this.look.tYaw, p0 = this.look.tPitch;
+    tween(0.9, (k) => { this.look.tYaw = lerp(y0, 0, k); this.look.tPitch = lerp(p0, 0, k); });
+    tween(0.6, (k) => (this.envGlow.material.opacity = (1 - k) * this.envGlow.material.opacity));
+    await wait(0.15);
+
+    tween(1.6, (k) => (this.handLight.intensity = k * 0.5), ease.inOutSine);
+    // 1) Aufheben und umdrehen
+    sound.rustle(0.8, 0.14);
+    const startPos = env.root.position.clone();
+    const startQuat = env.root.quaternion.clone();
+    const holdDist = this.fitDistance(ENV.w * 1.08, ENV.h * 1.08, 0.78);
+    const lift = startPos.clone().add(new THREE.Vector3(0, 0.18, 0.05));
+    await tween(1.6, (k) => {
+      const target = this.poseInFront(holdDist, -0.02 * holdDist);
+      // quadratische Bezierkurve: Tisch → angehoben → vor die Augen
+      const a = startPos.clone().lerp(lift, k), b = lift.clone().lerp(target.pos, k);
+      env.root.position.copy(a.lerp(b, k));
+      env.root.quaternion.slerpQuaternions(startQuat, target.quat, ease.inOutSine(k));
+    }, ease.inOutCubic);
+    // ab jetzt an die Kamera hängen, damit kleine Kamerabewegungen mitgehen
+    this.camera.attach(env.root);
+
+    // 2) Siegel bricht
+    await wait(0.35);
+    sound.sealCrack();
+    if (navigator.vibrate) navigator.vibrate(12);
+    env.breakSeal(this.scene);
+    const base = env.root.position.clone();
+    await tween(0.25, (k) => {
+      env.root.position.copy(base).add(new THREE.Vector3(Math.sin(k * 40) * 0.002 * (1 - k), 0, 0));
+    }, ease.linear);
+
+    // 3) Lasche öffnen
+    sound.rustle(0.6, 0.1, 2600);
+    await tween(1.1, (k) => env.setFlap(k), ease.inOutCubic);
+
+    // 4) Karte herausziehen, Umschlag sinkt dabei etwas
+    sound.slide(1.4);
+    const envStart = env.root.position.clone();
+    await tween(1.5, (k) => {
+      env.card.position.y = -0.004 + k * ENV.h * 0.8;
+      env.root.position.copy(envStart).add(new THREE.Vector3(0, -k * ENV.h * 0.45, 0));
+    }, ease.inOutCubic);
+
+    // 5) Karte nach vorn holen, Umschlag verschwindet nach unten
+    this.scene.attach(env.card);
+    const card = env.card;
+    const cStartPos = card.position.clone();
+    const cStartQuat = card.quaternion.clone();
+    const readDist = this.fitDistance(CARD.w, CARD.h, 0.9);
+    const envDrop = env.root.position.clone();
+    sound.rustle(0.5, 0.08, 3800);
+    await tween(1.3, (k) => {
+      const target = this.poseInFront(readDist);
+      card.position.lerpVectors(cStartPos, target.pos, k);
+      card.position.y += Math.sin(k * Math.PI) * 0.03;
+      card.quaternion.slerpQuaternions(cStartQuat, target.quat, k);
+      env.root.position.copy(envDrop).add(new THREE.Vector3(0, -k * k * 0.4, 0.02 * k));
+    }, ease.inOutCubic);
+    env.root.visible = false;
+    this.readPose = true;
+    this.openHtml();
+  }
+
+  openHtml() {
+    this.state = 'menu';
+    openHtmlMenu();
+    show(ui.controls, true);
+    // 3D-Karte ausblenden, sobald die HTML-Karte sichtbar ist
+    setTimeout(() => { if (this.state === 'menu') this.envelope.card.visible = false; }, 950);
+  }
+
+  async closeMenu() {
+    if (this.state !== 'menu') return;
+    this.state = 'closing';
+    const card = this.envelope.card;
+    card.visible = true;
+    // Karte steht noch vor der Kamera
+    const readDist = this.fitDistance(CARD.w, CARD.h, 0.9);
+    const p = this.poseInFront(readDist);
+    card.position.copy(p.pos);
+    card.quaternion.copy(p.quat);
+    show(ui.menu, false);
+    ui.menu.setAttribute('aria-hidden', 'true');
+    await wait(0.5);
+    // Karte auf den Teller legen, Umschlag geöffnet daneben
+    const env = this.envelope;
+    if (!this.envRestPlaced) {
+      this.scene.attach(env.root);
+      env.root.visible = true;
+      env.root.position.set(TABLE.x - 0.29, TABLE.h + 0.004, TABLE.z + 0.36);
+      env.root.quaternion.setFromEuler(new THREE.Euler(-Math.PI / 2, 0, 0.35));
+      env.setFlap(0.96);
+      this.envRestPlaced = true;
+    }
+    const restPos = new THREE.Vector3(TABLE.x + 0.01, TABLE.h + 0.0215, TABLE.z + 0.37);
+    const restQuat = new THREE.Quaternion().setFromEuler(new THREE.Euler(-Math.PI / 2, 0, -0.05));
+    const sp = card.position.clone(), sq = card.quaternion.clone();
+    sound.rustle(0.5, 0.08, 3600);
+    await tween(1.3, (k) => {
+      card.position.lerpVectors(sp, restPos, k);
+      card.position.y += Math.sin(k * Math.PI) * 0.05;
+      card.quaternion.slerpQuaternions(sq, restQuat, k);
+    }, ease.inOutCubic);
+    tween(0.8, (k) => (this.handLight.intensity = (1 - k) * 0.5));
+    this.state = 'cardOnTable';
+    setHint('Die Karte antippen, um sie erneut zu lesen', 'zum Umsehen wischen');
+  }
+
+  async reopenCard() {
+    if (this.state !== 'cardOnTable') return;
+    this.state = 'opening';
+    setHint('');
+    const y0 = this.look.tYaw, p0 = this.look.tPitch;
+    tween(0.9, (k) => { this.look.tYaw = lerp(y0, 0, k); this.look.tPitch = lerp(p0, 0, k); });
+    const card = this.envelope.card;
+    tween(1.3, (k) => (this.handLight.intensity = k * 0.5));
+    const sp = card.position.clone(), sq = card.quaternion.clone();
+    const readDist = this.fitDistance(CARD.w, CARD.h, 0.9);
+    sound.rustle(0.5, 0.08, 3600);
+    await tween(1.3, (k) => {
+      const target = this.poseInFront(readDist);
+      card.position.lerpVectors(sp, target.pos, k);
+      card.position.y += Math.sin(k * Math.PI) * 0.05;
+      card.quaternion.slerpQuaternions(sq, target.quat, k);
+    }, ease.inOutCubic);
+    this.openHtml();
+  }
+
+  // ---------------------------------------------------------------- Tür & Gang zum Tisch
+  async enter() {
+    if (this.state !== 'door') return;
+    this.state = 'walking';
+    show(ui.intro, false);
+    sound.doorLatch();
+    await wait(0.35);
+    sound.doorCreak(2.3);
+    tween(2.4, (k) => { this.doorK = k; this.room.door.setOpen(k); }, ease.inOutCubic);
+    await wait(1.1);
+
+    // Gang: Flur → Türschwelle → in den Raum → an den Tisch setzen
+    const seat = this.computeSeat();
+    const path = new THREE.CatmullRomCurve3([
+      this.cam.pos.clone(),
+      new THREE.Vector3(0, 1.62, DOOR.z + 1.4),
+      new THREE.Vector3(0.05, 1.62, DOOR.z - 0.6),
+      new THREE.Vector3(0.25, 1.56, TABLE.z + 2.3),
+      new THREE.Vector3(0.1, 1.34, seat.pos.z + 0.25),
+      seat.pos.clone(),
+    ], false, 'centripetal');
+    const startYaw = this.cam.yaw, startPitch = this.cam.pitch;
+    // Blickziel wandert: Tür → Kamin → Baum (kurz) → Tisch
+    const lookPath = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(0, 1.42, DOOR.z),
+      new THREE.Vector3(0, 1.3, FIREPLACE.z),
+      new THREE.Vector3(-0.8, 1.2, FIREPLACE.z + 0.5),
+      new THREE.Vector3(0, 0.9, FIREPLACE.z + 1),
+    ]);
+    let lastStep = 0;
+    const walkDur = 7.2;
+    await tween(walkDur, (k, raw) => {
+      path.getPointAt(k, this.cam.pos);
+      const lt = lookPath.getPointAt(Math.min(1, k * 1.15));
+      const tmp = {};
+      this.setLookAt(tmp, this.cam.pos, lt);
+      // zum Ende hin auf die Sitz-Blickrichtung einschwenken
+      const settle = ease.inOutCubic(clamp((k - 0.72) / 0.28, 0, 1));
+      const intro = ease.inOutCubic(clamp(k / 0.12, 0, 1));
+      this.cam.yaw = lerp(lerp(startYaw, tmp.yaw, intro), seat.yaw, settle);
+      this.cam.pitch = lerp(lerp(startPitch, tmp.pitch, intro), seat.pitch, settle);
+      // Schritte (Kopfwippen + Geräusch), beim Hinsetzen ausklingend
+      const walking = 1 - settle;
+      this.bob = raw * walkDur * 1.8;
+      const step = Math.floor(this.bob);
+      if (step !== lastStep && walking > 0.3) { sound.footstep(); lastStep = step; }
+      this.bobAmp = walking;
+    }, ease.inOutSine);
+    this.bobAmp = 0;
+    this.state = 'table';
+    show(ui.controls, true);
+    tween(1.5, (k) => (this.envGlow.material.opacity = k * 0.22), ease.outCubic);
+    setTimeout(() => { if (this.state === 'table') setHint('Den Brief antippen, um ihn zu öffnen', 'zum Umsehen wischen'); }, 600);
+  }
+
+  // ---------------------------------------------------------------- Eingabe
+  setupInput() {
+    const el = this.renderer.domElement;
+    const ptr = { id: null, x: 0, y: 0, sx: 0, sy: 0, t: 0, moved: 0 };
+    el.addEventListener('pointerdown', (e) => {
+      if (ptr.id !== null) return;
+      ptr.id = e.pointerId; ptr.x = ptr.sx = e.clientX; ptr.y = ptr.sy = e.clientY; ptr.t = performance.now(); ptr.moved = 0;
+      el.setPointerCapture?.(e.pointerId);
+    });
+    el.addEventListener('pointermove', (e) => {
+      if (e.pointerId !== ptr.id) return;
+      const dx = e.clientX - ptr.x, dy = e.clientY - ptr.y;
+      ptr.x = e.clientX; ptr.y = e.clientY;
+      ptr.moved += Math.abs(dx) + Math.abs(dy);
+      if (this.state === 'table' || this.state === 'cardOnTable') {
+        const k = 2.2 / Math.max(window.innerHeight, window.innerWidth);
+        this.look.tYaw = clamp(this.look.tYaw + dx * k * 1.4, -1.2, 1.2);
+        this.look.tPitch = clamp(this.look.tPitch + dy * k, -0.35, 0.55);
+      }
+    });
+    const end = (e) => {
+      if (e.pointerId !== ptr.id) return;
+      ptr.id = null;
+      const quick = performance.now() - ptr.t < 600;
+      if (ptr.moved < 12 && quick) this.tap(e.clientX, e.clientY);
+    };
+    el.addEventListener('pointerup', end);
+    el.addEventListener('pointercancel', (e) => { if (e.pointerId === ptr.id) ptr.id = null; });
+    this.raycaster = new THREE.Raycaster();
+  }
+
+  tap(x, y) {
+    const ndc = new THREE.Vector2((x / window.innerWidth) * 2 - 1, -(y / window.innerHeight) * 2 + 1);
+    this.raycaster.setFromCamera(ndc, this.camera);
+    if (this.state === 'table') {
+      // großzügige Trefferfläche: auch knapp daneben zählt
+      const hits = this.raycaster.intersectObject(this.envelope.root, true);
+      const near = this.screenDistanceTo(this.envelope.root.position, x, y) < Math.min(window.innerWidth, window.innerHeight) * 0.18;
+      if (hits.length || near) this.openEnvelope();
+    } else if (this.state === 'cardOnTable') {
+      const hits = this.raycaster.intersectObject(this.envelope.card, true);
+      const near = this.screenDistanceTo(this.envelope.card.position, x, y) < Math.min(window.innerWidth, window.innerHeight) * 0.15;
+      if (hits.length || near) this.reopenCard();
+    }
+  }
+
+  screenDistanceTo(world, x, y) {
+    const p = world.clone().project(this.camera);
+    if (p.z > 1) return Infinity;
+    const sx = (p.x + 1) / 2 * window.innerWidth, sy = (1 - p.y) / 2 * window.innerHeight;
+    return Math.hypot(sx - x, sy - y);
+  }
+
+  setupUI() {
+    // Vollbild: Android/Desktop über die Fullscreen-API (beim iPhone gibt es sie
+    // nicht für Seiten – dort hilft nur „Zum Home-Bildschirm“, siehe Manifest)
+    const root = document.documentElement;
+    const fsSupported = !!(root.requestFullscreen || root.webkitRequestFullscreen) &&
+      (document.fullscreenEnabled ?? document.webkitFullscreenEnabled ?? false);
+    const fsActive = () => !!(document.fullscreenElement || document.webkitFullscreenElement);
+    const enterFs = () => {
+      if (!fsSupported || fsActive()) return;
+      try {
+        const p = (root.requestFullscreen || root.webkitRequestFullscreen).call(root, { navigationUI: 'hide' });
+        if (p && p.catch) p.catch(() => {});
+      } catch { /* abgelehnt – egal */ }
+    };
+    const exitFs = () => {
+      try {
+        const p = (document.exitFullscreen || document.webkitExitFullscreen).call(document);
+        if (p && p.catch) p.catch(() => {});
+      } catch { /* egal */ }
+    };
+    if (fsSupported) {
+      ui.fs.hidden = false;
+      const sync = () => {
+        ui.fs.setAttribute('aria-pressed', String(fsActive()));
+        setTimeout(() => this.resize(), 120);
+      };
+      document.addEventListener('fullscreenchange', sync);
+      document.addEventListener('webkitfullscreenchange', sync);
+      ui.fs.addEventListener('click', () => (fsActive() ? exitFs() : enterFs()));
+    }
+
+    ui.enter.addEventListener('click', () => {
+      sound.unlock();
+      enterFs();
+      this.enter();
+    });
+    ui.skip.addEventListener('click', () => {
+      sound.unlock();
+      this.skipped = true;
+      show(ui.intro, false);
+      this.state = 'menu-direct';
+      openHtmlMenu();
+      show(ui.controls, true);
+    });
+    ui.closeMenu.addEventListener('click', () => {
+      if (this.state === 'menu-direct') {
+        show(ui.menu, false);
+        ui.menu.setAttribute('aria-hidden', 'true');
+        this.state = 'door';
+        show(ui.intro, true);
+        return;
+      }
+      this.closeMenu();
+    });
+    ui.sound.addEventListener('click', () => {
+      sound.unlock();
+      const on = ui.sound.getAttribute('aria-pressed') !== 'true';
+      ui.sound.setAttribute('aria-pressed', String(on));
+      sound.setEnabled(on);
+    });
+    ui.music.addEventListener('click', () => {
+      sound.unlock();
+      const on = ui.music.getAttribute('aria-pressed') !== 'true';
+      ui.music.setAttribute('aria-pressed', String(on));
+      sound.setMusic(on);
+      if (on && ui.sound.getAttribute('aria-pressed') !== 'true') {
+        ui.sound.setAttribute('aria-pressed', 'true');
+        sound.setEnabled(true);
+      }
+    });
+  }
+
+  // ---------------------------------------------------------------- Render-Schleife
+  frame(ts) {
+    this.timer.update(ts);
+    const dt = Math.min(this.timer.getDelta(), this.maxDt || 0.05);
+    const t = this.timer.getElapsed();
+    shaderTime.value = t;
+    updateTweens(dt);
+    for (const u of this.updaters) u(dt, t);
+    this.updateFireShadow(t);
+    this.envelope.update(dt);
+
+    // Umsehen: weich gedämpft
+    this.look.yaw = damp(this.look.yaw, this.look.tYaw, 6, dt);
+    this.look.pitch = damp(this.look.pitch, this.look.tPitch, 6, dt);
+    if (this.state === 'door') {
+      // leichtes Atmen vor der Tür
+      this.look.yaw = Math.sin(t * 0.21) * 0.025;
+      this.look.pitch = Math.sin(t * 0.17) * 0.012;
+    }
+    if (this.state === 'table' || this.state === 'cardOnTable') {
+      this.cam.pos.copy(this.base.pos);
+      this.cam.yaw = this.base.yaw;
+      this.cam.pitch = this.base.pitch + Math.sin(t * 0.5) * 0.004;
+    }
+    this.applyCamera();
+    if (import.meta.env.DEV && this.debugCam) {
+      this.camera.position.fromArray(this.debugCam.pos);
+      this.camera.lookAt(...this.debugCam.target);
+    }
+
+    if (this.state === 'table') {
+      this.envGlow.material.opacity = 0.16 + Math.sin(t * 2.0) * 0.06;
+    }
+
+    // Feuer-Lautstärke nach Entfernung
+    if (!this.lastMix || t - this.lastMix > 0.1) {
+      this.lastMix = t;
+      const fpos = new THREE.Vector3(0, 0.5, FIREPLACE.z + 0.4);
+      sound.setFireMix(this.camera.position.distanceTo(fpos), this.doorK);
+    }
+
+    this.updateHeatHaze();
+    sound.setListener(this.camera);
+    this.composer.render(dt);
+    this.adaptQuality(dt);
+  }
+
+  // Bildbereich über dem Feuer für das Hitzeflimmern im Finish-Shader
+  updateHeatHaze() {
+    const u = this.finish.uniforms;
+    if (!this.hazePts) {
+      const z = FIREPLACE.z + 0.4;
+      this.hazePts = [[-0.45, 0.3], [0.45, 0.3], [-0.45, 1.05], [0.45, 1.05]].map(([x, y]) => new THREE.Vector3(x, y, z));
+      this.hazeTmp = new THREE.Vector3();
+    }
+    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+    for (const p of this.hazePts) {
+      const v = this.hazeTmp.copy(p).project(this.camera);
+      if (v.z > 1) { u.uHaze.value = 0; return; } // hinter der Kamera
+      x0 = Math.min(x0, v.x); x1 = Math.max(x1, v.x); y0 = Math.min(y0, v.y); y1 = Math.max(y1, v.y);
+    }
+    const onScreen = x1 > -1.2 && x0 < 1.2 && y1 > -1.2 && y0 < 1.2;
+    u.uHaze.value = onScreen ? Math.min(1, (this.doorK ?? 1) * 1.5) : 0;
+    u.uHazeRect.value.set(x0 * 0.5 + 0.5, y0 * 0.5 + 0.5, x1 * 0.5 + 0.5, y1 * 0.5 + 0.5);
+  }
+
+  // Flackernder Feuerschatten: Licht wandert leicht, Schattenkarte ca. 20×/s erneuert
+  updateFireShadow(t) {
+    if (!this.shadowFlicker) return;
+    if (++this.shadowFrame % 3) return;
+    const p = this.fireLightBase;
+    this.fireLight.position.set(
+      p.x + Math.sin(t * 2.1) * 0.05 + Math.sin(t * 7.3) * 0.015,
+      p.y + Math.sin(t * 3.7 + 1.0) * 0.03,
+      p.z,
+    );
+    this.renderer.shadowMap.needsUpdate = true;
+  }
+
+  // Bei schwacher Grafik erst Schatten-Flackern einfrieren, dann Auflösung senken, dann Bloom abschalten
+  adaptQuality(dt) {
+    if (this.qualityLocked) return;
+    this.frameTimes.push(dt);
+    if (this.frameTimes.length < 90) return;
+    const avg = this.frameTimes.reduce((a, b) => a + b, 0) / this.frameTimes.length;
+    this.frameTimes.length = 0;
+    if (avg > 1 / 45 && this.shadowFlicker) {
+      this.shadowFlicker = false;
+      this.fireLight.position.copy(this.fireLightBase);
+      this.renderer.shadowMap.needsUpdate = true;
+    } else if (avg > 1 / 40 && this.pixelRatio > 1) {
+      this.pixelRatio = Math.max(1, this.pixelRatio - 0.4);
+      this.resize();
+    } else if (avg > 1 / 30 && this.bloom.enabled) {
+      this.bloom.enabled = false;
+    } else if (avg < 1 / 55) {
+      this.qualityLocked = true;
+    }
+  }
+}
+
+function openHtmlMenu() {
+  ui.menu.scrollTop = 0;
+  ui.menu.setAttribute('aria-hidden', 'false');
+  show(ui.menu, true);
+}
+
+boot().catch((err) => {
+  console.error(err);
+  document.body.classList.add('no-webgl');
+  show(ui.loader, false);
+  openHtmlMenu();
+});

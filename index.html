@@ -1,0 +1,67 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="theme-color" content="#0b0706" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-title" content="Weihnachtsmenü" />
+  <link rel="manifest" href="./manifest.webmanifest" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <title>Weihnachtsmenü</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Ccircle cx='32' cy='32' r='26' fill='%238a1414'/%3E%3Cpath d='M32 14l4.5 12.5L49 28l-10 8 3.5 13L32 41.5 21.5 49 25 36l-10-8 12.5-1.5z' fill='%23d8b56a'/%3E%3C/svg%3E" />
+</head>
+<body>
+  <canvas id="scene" aria-hidden="true"></canvas>
+
+  <!-- Ladebildschirm -->
+  <div id="loader" class="screen visible" role="status">
+    <div class="loader-inner">
+      <div class="flame-icon"></div>
+      <p class="loader-text">Die Kerzen werden entzündet&nbsp;…</p>
+    </div>
+  </div>
+
+  <!-- Begrüßung vor der Tür -->
+  <div id="intro" class="screen" aria-live="polite">
+    <div class="intro-top">
+      <p class="intro-kicker" id="introKicker">Herzlich willkommen</p>
+      <h1 class="intro-name" id="introName">zum Weihnachtsmahl</h1>
+      <div class="rule"><span></span><i></i><span></span></div>
+      <p class="intro-note" id="introNote" hidden></p>
+    </div>
+    <div class="intro-bottom">
+      <button id="enterBtn" class="gilt-btn" type="button">Eintreten</button>
+      <button id="skipBtn" class="text-link" type="button">Menü direkt ansehen</button>
+    </div>
+  </div>
+
+  <!-- Hinweise am Tisch -->
+  <div id="hint" class="hint" aria-live="polite"></div>
+
+  <!-- Bedienelemente -->
+  <div id="controls" class="controls">
+    <button id="fsBtn" class="round-btn" type="button" aria-label="Vollbild ein-/ausschalten" aria-pressed="false" hidden>
+      <svg class="enter" viewBox="0 0 24 24"><path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      <svg class="exit" viewBox="0 0 24 24"><path d="M9 4v5H4M20 9h-5V4M15 20v-5h5M4 15h5v5" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>
+    </button>
+    <button id="musicBtn" class="round-btn" type="button" aria-label="Spieluhr ein-/ausschalten" aria-pressed="false">
+      <svg viewBox="0 0 24 24"><path d="M9 18.5a2.5 2.5 0 1 1-2.5-2.5c.53 0 1.03.17 1.43.45V5.2l11-2.2v12.5a2.5 2.5 0 1 1-2.5-2.5c.53 0 1.03.17 1.43.45V7.1l-8.86 1.77v9.63z"/></svg>
+    </button>
+    <button id="soundBtn" class="round-btn" type="button" aria-label="Ton ein-/ausschalten" aria-pressed="true">
+      <svg class="on" viewBox="0 0 24 24"><path d="M4 9h4l5-4v14l-5-4H4zM16 8.5a5 5 0 0 1 0 7M18.5 6a8.5 8.5 0 0 1 0 12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      <svg class="off" viewBox="0 0 24 24"><path d="M4 9h4l5-4v14l-5-4H4zM16.5 9.5l5 5M21.5 9.5l-5 5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+    </button>
+  </div>
+
+  <!-- Das Menü als lesbare Karte -->
+  <div id="menu" class="screen menu-screen" aria-hidden="true">
+    <article class="menu-card" id="menuCard"></article>
+    <button id="closeMenuBtn" class="gilt-btn small" type="button">Zurück an den Tisch</button>
+  </div>
+
+  <noscript><p style="color:#eee;padding:2em">Bitte JavaScript aktivieren.</p></noscript>
+  <script type="module" src="/src/main.js"></script>
+</body>
+</html>
