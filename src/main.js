@@ -26,7 +26,7 @@ import { buildEnvelope, ENV, CARD } from './envelope.js';
 import { shaderTime, FinishShader } from './effects.js';
 import { SoundScape } from './audio.js';
 import { tween, wait, updateTweens, ease, clamp, damp, lerp } from './util.js';
-import { TIERS, QualityGovernor, guessTier, forcedTier } from './quality.js';
+import { TIERS, QualityGovernor, guessTier, forcedTier, bloomSize } from './quality.js';
 import { WALK, move as moveWalk, stepToward, pickFloor, findPath, prepareWalk } from './walk.js';
 
 // ============================================================================ Gast und Menü
@@ -260,10 +260,9 @@ class App {
     composer.setSize(window.innerWidth, window.innerHeight);
     composer.addPass(new RenderPass(scene, this.camera));
     this.bloom = new UnrealBloomPass(new THREE.Vector2(window.innerWidth / 2, window.innerHeight / 2), 0.42, 0.5, 0.95);
-    // Leuchten in der niedrigen Stufe in geringerer Auflösung rechnen
-    this.bloomScale = TIERS[this.tier].bloomScale;
+    // Leuchten unabhängig von der Auflösungsstufe immer gleich fein rechnen (sonst flackern kleine Lichter)
     const bloomSetSize = this.bloom.setSize.bind(this.bloom);
-    this.bloom.setSize = (w, h) => bloomSetSize(Math.max(2, Math.round(w * this.bloomScale)), Math.max(2, Math.round(h * this.bloomScale)));
+    this.bloom.setSize = (w, h) => bloomSetSize(...bloomSize(w, h, this.pixelRatio));
     composer.addPass(this.bloom);
     composer.addPass(new OutputPass());
     this.finish = new ShaderPass(FinishShader);
@@ -331,7 +330,6 @@ class App {
     for (const rt of [this.composer.renderTarget1, this.composer.renderTarget2]) {
       if (rt.samples !== q.msaa) { rt.samples = q.msaa; rt.dispose(); }
     }
-    this.bloomScale = q.bloomScale;
     this.pixelRatio = Math.min(window.devicePixelRatio || 1, q.maxPixelRatio);
     this.resize();
     if (import.meta.env.DEV) console.info('[Qualität]', name);

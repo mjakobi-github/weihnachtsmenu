@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { QualityGovernor, guessTier, forcedTier } from '../src/quality.js';
+import { QualityGovernor, guessTier, forcedTier, bloomSize } from '../src/quality.js';
 
 // n Sekunden lang Bilder mit fester Dauer einspeisen; liefert alle Stufenwechsel
 function run(g, seconds, dt) {
@@ -69,4 +69,11 @@ test('hold() verwirft angefangene Messung', () => {
   g.hold(1);
   assert.deepEqual(run(g, 6, 1 / 60), []);
   assert.equal(g.tier, 'high');
+});
+
+test('Leuchten rechnet unabhängig von der Auflösungsstufe immer gleich groß', () => {
+  // der Composer meldet Puffergröße = CSS-Größe × pixelRatio
+  for (const pr of [1, 1.5, 2]) {
+    assert.deepEqual(bloomSize(400 * pr, 860 * pr, pr), [800, 1720]);
+  }
 });

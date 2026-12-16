@@ -5,14 +5,21 @@ export const TIER_ORDER = ['low', 'mid', 'high'];
 
 export const TIERS = {
   // maxPixelRatio: Obergrenze der Renderauflösung, msaa: Kantenglättung,
-  // bloomScale: Auflösung des Leuchtens relativ zur Standardgröße,
   // shadowFlicker: Feuerschatten bewegt sich, extraLights: Lampe und Türschein als echte Lichter
-  high: { maxPixelRatio: 2, msaa: 4, bloomScale: 1, shadowFlicker: true, extraLights: true },
-  mid: { maxPixelRatio: 1.5, msaa: 4, bloomScale: 1, shadowFlicker: false, extraLights: true },
-  low: { maxPixelRatio: 1, msaa: 2, bloomScale: 0.5, shadowFlicker: false, extraLights: false },
+  high: { maxPixelRatio: 2, msaa: 4, shadowFlicker: true, extraLights: true },
+  mid: { maxPixelRatio: 1.5, msaa: 4, shadowFlicker: false, extraLights: true },
+  low: { maxPixelRatio: 1, msaa: 2, shadowFlicker: false, extraLights: false },
 };
 
 const WEAK_GPU = /mali-[4t]|mali-g(31|51|52|57)\b|adreno\D*[3-5]\d\d\b|adreno\D*6[01]\d\b|powervr|swiftshader|llvmpipe|software/i;
+
+// Größe, die dem Leuchten (UnrealBloomPass, rechnet intern halb so groß) übergeben wird.
+// Immer wie bei Auflösung 2×, egal welche Stufe: in kleinerer Auflösung springt der Schein
+// kleiner, heller Lichter bei Bewegung sichtbar von Raster zu Raster (Flackern).
+export function bloomSize(bufferWidth, bufferHeight, pixelRatio) {
+  const k = 2 / pixelRatio;
+  return [Math.max(2, Math.round(bufferWidth * k)), Math.max(2, Math.round(bufferHeight * k))];
+}
 
 // Startstufe aus dem, was der Browser über das Gerät verrät
 export function guessTier({ mobile = false, memory, cores, gpu = '' } = {}) {
