@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { WALK, STAND, OBSTACLES, resolve, isFree, move, stepToward, pickFloor, findPath, clearLine } from '../src/walk.js';
+import { WALK, STAND, PIANO_STAND, OBSTACLES, resolve, isFree, move, stepToward, pickFloor, findPath, clearLine } from '../src/walk.js';
 
 const near = (a, b, eps = 1e-6) => Math.abs(a - b) < eps;
 
@@ -102,4 +102,18 @@ test('Weg von hinter dem Tisch zurück vor den Tisch', () => {
 test('freie Sicht ergibt direkten Weg', () => {
   const path = findPath(0, 2.6, 2, 3.5);
   assert.equal(path.length, 1);
+});
+
+test('Stehplatz am Pianino ist frei und vom eigenen Platz aus erreichbar', () => {
+  assert.ok(isFree(PIANO_STAND.x, PIANO_STAND.z));
+  const path = findPath(STAND.x, STAND.z, PIANO_STAND.x, PIANO_STAND.z);
+  assert.ok(path.length > 0);
+  const end = path[path.length - 1];
+  assert.ok(Math.hypot(end.x - PIANO_STAND.x, end.z - PIANO_STAND.z) < 1e-6);
+});
+
+test('Pianino, Bank und Anrichte sind nicht begehbar', () => {
+  assert.ok(!isFree(2.2, 4.6)); // Pianino
+  assert.ok(!isFree(2.2, 3.97)); // Bank
+  assert.ok(!isFree(-3.7, 2.6)); // Anrichte
 });

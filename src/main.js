@@ -27,7 +27,8 @@ import { shaderTime, FinishShader } from './effects.js';
 import { SoundScape } from './audio.js';
 import { tween, wait, updateTweens, ease, clamp, damp, lerp } from './util.js';
 import { TIERS, QualityGovernor, FramePacer, guessTier, forcedTier, bloomSize } from './quality.js';
-import { WALK, STAND, move as moveWalk, stepToward, pickFloor, findPath, prepareWalk } from './walk.js';
+import { WALK, STAND, PIANO_STAND, move as moveWalk, stepToward, pickFloor, findPath, prepareWalk } from './walk.js';
+import { createKeyboard } from './keyboard.js';
 
 // ============================================================================ Gast und Menü
 const params = new URLSearchParams(location.search);
@@ -212,6 +213,12 @@ class App {
     const room = (this.room = buildRoom({ scene, pixelRatio: this.pixelRatio, guestName }));
     const tree = (this.tree = buildTree({ scene, pixelRatio: this.pixelRatio, glowTex: room.glowTex }));
     this.updaters = [...room.updaters, ...tree.updaters];
+    // Pianino: Klaviatur zum Spielen, gedrückte Tasten bewegen sich auch am Instrument
+    this.piano = room.piano;
+    this.pianoKeys = createKeyboard({
+      onNoteOn: (m) => { sound.pianoNoteOn(m); this.piano.press(m, true); },
+      onNoteOff: (m) => { sound.pianoNoteOff(m); this.piano.press(m, false); },
+    });
     this.pixelRatioTargets = [...room.pixelRatioTargets, ...tree.pixelRatioTargets];
 
     // Schatten des Kaminfeuers, gebackene Kontaktschatten und echte Raumspiegelung
@@ -365,6 +372,7 @@ class App {
     this.composer.setSize(w, h);
     for (const m of this.pixelRatioTargets) m.uniforms.uPixelRatio.value = this.pixelRatio;
     if (this.state === 'table' || this.state === 'cardOnTable') this.computeSeat();
+    if (this.state === 'piano') this.pianoPose = this.computePianoSeat();
   }
 
   // Sitzposition am Tisch; Neigung so, dass der Umschlag im unteren Bilddrittel liegt
@@ -653,6 +661,97 @@ class App {
     const near = Math.hypot(p.x - approach.x, p.z - approach.z) < 0.3;
     if (!near) for (const w of findPath(p.x, p.z, approach.x, approach.z)) pts.push(new THREE.Vector3(w.x, WALK.eye, w.z));
     pts.push(new THREE.Vector3(TABLE.x + 0.3, 1.42, seat.pos.z + 0.12), seat.pos.clone());
+    await this.walkAlong(pts, seat.yaw, seat.pitch);
+    this.state = this.seatState || 'table';
+    if (this.state === 'table') {
+      tween(1.2, (k) => (this.envGlow.material.opacity = k * 0.22), ease.outCubic);
+      setHint('Den Brief antippen, um ihn zu öffnen', 'zum Umsehen wischen');
+    } else {
+      setHint('Die Karte antippen, um sie erneut zu lesen', 'zum Umsehen wischen');
+    }
+  }
+
+  // ---------------------------------------------------------------- Pianino
+  // Sitzplatz auf der Klavierbank; der Blick zielt etwas unter Noten und Tasten, damit beide
+  // über der eingeblendeten Klaviatur im oberen Bildteil liegen
+  computePianoSeat() {
+    const g = this.piano.group;
+    g.updateMatrixWorld();
+    const pos = g.localToWorld(this.piano.seatEye.clone());
+    const look = {};
+    this.setLookAt(look, pos, g.localToWorld(this.piano.lookAt.clone()));
+    const halfV = THREE.MathUtils.degToRad(this.camera.fov / 2);
+    return { pos, yaw: look.yaw, pitch: look.pitch - halfV * 0.3 };
+  }
+
+  async sitAtPiano() {
+    if (this.state !== 'roaming') return;
+    this.state = 'toPiano';
+    clearTimeout(this.roamHintTimer);
+    setHint('');
+    this.clearWalkTarget();
+    this.walkMarker.visible = false;
+    const seat = this.computePianoSeat();
+    const p = this.cam.pos;
+    const pts = [p.clone()];
+    if (Math.hypot(p.x - PIANO_STAND.x, p.z - PIANO_STAND.z) > 0.3) {
+      for (const w of findPath(p.x, p.z, PIANO_STAND.x, PIANO_STAND.z)) pts.push(new THREE.Vector3(w.x, WALK.eye, w.z));
+    }
+    // vor der Bank absenken und hinsetzen
+    pts.push(new THREE.Vector3(seat.pos.x, 1.42, (PIANO_STAND.z + seat.pos.z) / 2), seat.pos.clone());
+    await this.walkAlong(pts, seat.yaw, seat.pitch);
+    this.pianoPose = seat;
+    this.look.yaw = this.look.tYaw = this.look.pitch = this.look.tPitch = 0;
+    this.state = 'piano';
+    sound.hushMusic(true);
+    document.body.classList.add('at-piano');
+    this.pianoKeys.show(true);
+    const coarse = window.matchMedia?.('(pointer: coarse)').matches;
+    if (coarse) setHint('Auf den Tasten spielen', 'mit mehreren Fingern zugleich');
+    else setHint('Spielen mit der Maus oder den Tasten A bis Ä', 'Pfeiltasten wechseln die Oktave · Esc zum Aufstehen');
+    clearTimeout(this.roamHintTimer);
+    this.roamHintTimer = setTimeout(() => { if (this.state === 'piano') setHint(''); }, 7000);
+  }
+
+  async leavePiano() {
+    if (this.state !== 'piano') return;
+    this.state = 'leavingPiano';
+    clearTimeout(this.roamHintTimer);
+    setHint('');
+    this.pianoKeys.show(false);
+    document.body.classList.remove('at-piano');
+    sound.pianoAllOff();
+    sound.hushMusic(false);
+    this.cam.yaw += this.look.yaw;
+    this.cam.pitch += this.look.pitch;
+    this.look.yaw = this.look.tYaw = this.look.pitch = this.look.tPitch = 0;
+    const from = this.cam.pos.clone();
+    const to = new THREE.Vector3(PIANO_STAND.x, WALK.eye, PIANO_STAND.z);
+    const p0 = this.cam.pitch;
+    sound.footstep();
+    await tween(1.2, (k) => {
+      this.cam.pos.lerpVectors(from, to, k);
+      this.cam.pos.y += Math.sin(k * Math.PI) * 0.04;
+      this.cam.pitch = lerp(p0, -0.12, k);
+    }, ease.inOutCubic);
+    sound.footstep();
+    Object.assign(this.roam, { tYaw: this.cam.yaw, tPitch: this.cam.pitch, target: null, path: [], speed: 0 });
+    this.state = 'roaming';
+  }
+
+  // Ist der Tipp aufs Pianino (oder die Bank) gegangen und nicht auf etwas davor?
+  tappedPiano(floorHit) {
+    const hit = this.raycaster.intersectObject(this.piano.group, true)[0];
+    if (!hit) return false;
+    if (!floorHit?.obstacle) return true;
+    const o = this.raycaster.ray.origin;
+    const dFloor = Math.hypot(floorHit.x - o.x, floorHit.z - o.z);
+    const dPiano = Math.hypot(hit.point.x - o.x, hit.point.z - o.z);
+    return dPiano < dFloor + 0.9;
+  }
+
+  // Gang entlang von Wegpunkten (Schritte, Kopfwippen, Blick in Gehrichtung); am Ende auf eine Blickrichtung einschwenken
+  async walkAlong(pts, endYaw, endPitch) {
     const path = new THREE.CatmullRomCurve3(pts, false, 'centripetal');
     const dur = clamp(path.getLength() / 1.25, 1.4, 7);
     const y0 = this.cam.yaw, p0 = this.cam.pitch;
@@ -667,8 +766,8 @@ class App {
       const intro = ease.inOutCubic(clamp(k / 0.15, 0, 1));
       const settle = ease.inOutCubic(clamp((k - 0.7) / 0.3, 0, 1));
       const yawWalk = y0 + angleDiff(y0, curYaw) * intro;
-      this.cam.yaw = yawWalk + angleDiff(yawWalk, seat.yaw) * settle;
-      this.cam.pitch = lerp(lerp(p0, -0.1, intro), seat.pitch, settle);
+      this.cam.yaw = yawWalk + angleDiff(yawWalk, endYaw) * settle;
+      this.cam.pitch = lerp(lerp(p0, -0.1, intro), endPitch, settle);
       const walking = 1 - settle;
       this.bob = raw * dur * 1.8;
       const step = Math.floor(this.bob);
@@ -676,14 +775,7 @@ class App {
       this.bobAmp = walking;
     }, ease.inOutSine);
     this.bobAmp = 0;
-    this.cam.yaw = seat.yaw;
-    this.state = this.seatState || 'table';
-    if (this.state === 'table') {
-      tween(1.2, (k) => (this.envGlow.material.opacity = k * 0.22), ease.outCubic);
-      setHint('Den Brief antippen, um ihn zu öffnen', 'zum Umsehen wischen');
-    } else {
-      setHint('Die Karte antippen, um sie erneut zu lesen', 'zum Umsehen wischen');
-    }
+    this.cam.yaw = endYaw;
   }
 
   setWalkTarget(x, z) {
@@ -755,6 +847,15 @@ class App {
     if (step !== r.lastStep && moved > 0) { sound.footstep(); r.lastStep = step; }
     this.bobAmp = damp(this.bobAmp || 0, wantSpeed && moved > 1e-4 ? 0.8 : 0, 6, dt);
 
+    // in der Nähe des Pianinos einmal darauf hinweisen, dass man darauf spielen kann
+    if (!this.pianoHinted && Math.hypot(p.x - PIANO_STAND.x, p.z - PIANO_STAND.z) < 1.5) {
+      this.pianoHinted = true;
+      const coarse = window.matchMedia?.('(pointer: coarse)').matches;
+      setHint(coarse ? 'Das Klavier antippen, um zu spielen' : 'Auf das Klavier klicken, um zu spielen');
+      clearTimeout(this.roamHintTimer);
+      this.roamHintTimer = setTimeout(() => { if (this.state === 'roaming') setHint(''); }, 6000);
+    }
+
     // Zielmarke: pulsiert, verblasst nach dem Ankommen
     const m = this.walkMarker;
     if (m.visible) {
@@ -770,7 +871,7 @@ class App {
 
   // Knopf oben links: „aufstehen“ am Platz, „zurück zum Platz“ beim Umhergehen
   syncWalkButton() {
-    const mode = this.state === 'table' || this.state === 'cardOnTable' ? 'stand' : this.state === 'roaming' ? 'seat' : '';
+    const mode = this.state === 'table' || this.state === 'cardOnTable' || this.state === 'piano' ? 'stand' : this.state === 'roaming' ? 'seat' : '';
     if (mode === this.walkBtnMode) return;
     this.walkBtnMode = mode;
     if (mode) ui.walk.textContent = mode === 'stand' ? 'Aufstehen' : 'Zurück zum Platz';
@@ -792,7 +893,7 @@ class App {
       ptr.x = e.clientX; ptr.y = e.clientY;
       ptr.moved += Math.abs(dx) + Math.abs(dy);
       const k = 2.2 / Math.max(window.innerHeight, window.innerWidth);
-      if (this.state === 'table' || this.state === 'cardOnTable') {
+      if (this.state === 'table' || this.state === 'cardOnTable' || this.state === 'piano') {
         this.look.tYaw = clamp(this.look.tYaw + dx * k * 1.4, -1.2, 1.2);
         this.look.tPitch = clamp(this.look.tPitch + dy * k, -0.35, 0.55);
       } else if (this.state === 'roaming') {
@@ -813,6 +914,7 @@ class App {
     // Tastatur (PC): WASD/Pfeiltasten; am Platz steht man damit auch auf
     const MOVE_KEYS = ['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'];
     window.addEventListener('keydown', (e) => {
+      if (e.code === 'Escape' && this.state === 'piano') { this.leavePiano(); return; }
       if (!MOVE_KEYS.includes(e.code) || e.metaKey || e.ctrlKey || e.altKey) return;
       if (e.target instanceof HTMLElement && e.target.closest('input, textarea, select, .menu-screen')) return;
       if (this.state === 'table' || this.state === 'cardOnTable') {
@@ -843,8 +945,9 @@ class App {
       // Brief oder Karte angetippt → zurück an den Platz
       const letter = this.seatState === 'cardOnTable' ? this.envelope.card : this.envelope.root;
       if (this.raycaster.intersectObject(letter, true).length) { this.returnToSeat(); return; }
-      // sonst: angetippten Boden (oder Fuß des angetippten Möbels) ansteuern
+      // sonst: angetippten Boden (oder Fuß des angetippten Möbels) ansteuern; das Pianino lädt zum Spielen ein
       const hit = pickFloor(this.raycaster.ray.origin, this.raycaster.ray.direction);
+      if (this.tappedPiano(hit)) { this.sitAtPiano(); return; }
       if (hit) this.setWalkTarget(hit.x, hit.z);
     }
   }
@@ -913,6 +1016,7 @@ class App {
     });
     ui.walk.addEventListener('click', () => {
       if (this.state === 'roaming') this.returnToSeat();
+      else if (this.state === 'piano') this.leavePiano();
       else this.standUp();
     });
     ui.sound.addEventListener('click', () => {
@@ -970,6 +1074,10 @@ class App {
       this.cam.pos.copy(this.base.pos);
       this.cam.yaw = this.base.yaw;
       this.cam.pitch = this.base.pitch + Math.sin(t * 0.5) * 0.004;
+    } else if (this.state === 'piano') {
+      this.cam.pos.copy(this.pianoPose.pos);
+      this.cam.yaw = this.pianoPose.yaw;
+      this.cam.pitch = this.pianoPose.pitch + Math.sin(t * 0.5) * 0.003;
     } else if (this.state === 'roaming') {
       this.updateRoam(dt, t);
     }

@@ -1,11 +1,12 @@
 // Alle Klänge werden im Browser erzeugt (Web Audio API) – keine Audiodateien.
-// Kaminfeuer, Türknarren, Schritte, Papier, Siegelbruch und eine Spieluhr („Stille Nacht“).
+// Kaminfeuer, Türknarren, Schritte, Papier, Siegelbruch, eine Spieluhr („Stille Nacht“) und das Pianino.
 // Raumklang: Feuer und Tür sitzen per HRTF-Panner an ihrem Ort im Raum, der Zuhörer folgt der Kamera,
 // ein kurzer Raumhall gibt dem Zimmer Größe.
 
 // Orte im Raum (Weltkoordinaten, passend zu room.js)
 const FIRE_POS = [0, 0.5, -4.6];
 const DOOR_POS = [0, 1.3, 5];
+const PIANO_POS = [2.2, 0.9, 4.7];
 
 export class SoundScape {
   constructor() {
@@ -390,8 +391,104 @@ export class SoundScape {
     if (!this.ctx) return;
     const t = this.ctx.currentTime;
     this.musicBus.gain.cancelScheduledValues(t);
-    this.musicBus.gain.setTargetAtTime(on ? 0.5 : 0, t, on ? 0.3 : 0.6);
+    this.musicBus.gain.setTargetAtTime(on && !this.musicHushed ? 0.5 : 0, t, on ? 0.3 : 0.6);
     if (on && !this.musicTimer) this.scheduleMusic();
+  }
+
+  // Spieluhr schweigt, solange jemand am Pianino sitzt
+  hushMusic(on) {
+    this.musicHushed = on;
+    if (this.ctx && this.musicOn) this.setMusic(true);
+  }
+
+  // ------------------------------------------------------------------ Pianino
+  // Additive Klaviersaite: leicht gespreizte Obertöne (Saitensteife), zwei minimal verstimmte Chöre im Grundton,
+  // Anschlagsgeräusch des Hammers; erst schneller, dann langsamer Ausklang, Höhen klingen schneller ab.
+  // Loslassen dämpft die Saite (die obersten Töne haben wie beim echten Klavier keinen Dämpfer).
+  pianoOut() {
+    if (!this.pianoPanner) {
+      this.pianoPanner = this.makePanner(PIANO_POS, 2.2);
+      const send = this.ctx.createGain(); send.gain.value = 0.45;
+      this.pianoPanner.connect(this.master);
+      this.pianoPanner.connect(send).connect(this.roomIn);
+      this.pianoVoices = new Map();
+    }
+    return this.pianoPanner;
+  }
+
+  pianoNoteOn(midi, velocity = 0.75) {
+    if (!this.ctx) return;
+    const ctx = this.ctx;
+    const out = this.pianoOut();
+    this.pianoNoteOff(midi, 0.03); // gleiche Taste erneut: alte Saite kurz abdämpfen
+    // höchstens 24 klingende Töne: der älteste weicht
+    if (this.pianoVoices.size >= 24) this.pianoNoteOff(this.pianoVoices.keys().next().value, 0.05);
+    const t = ctx.currentTime + 0.004;
+    const f = 440 * Math.pow(2, (midi - 69) / 12);
+    const k = Math.min(1, Math.max(0, (midi - 21) / 87)); // 0 tiefste … 1 höchste Taste
+    const decay = 7.5 * Math.pow(0.07, k) + 0.6; // Sekunden bis fast still
+    const B = 0.00012 + 0.0009 * k * k; // Saitensteife: Obertöne liegen etwas zu hoch
+    const level = 0.16 * Math.pow(velocity, 1.4) * (1.15 - 0.35 * k);
+
+    const damper = ctx.createGain();
+    damper.gain.value = 1;
+    const tone = ctx.createBiquadFilter();
+    tone.type = 'lowpass';
+    tone.Q.value = 0.4;
+    const bright = Math.min(16000, f * (3 + 9 * velocity) + 800);
+    tone.frequency.setValueAtTime(bright, t);
+    tone.frequency.exponentialRampToValueAtTime(Math.max(f * 1.6, 400), t + decay * 0.6);
+    tone.connect(damper).connect(out);
+
+    const oscs = [];
+    const partials = midi < 50 ? 10 : midi < 75 ? 7 : 4;
+    for (let n = 1; n <= partials; n++) {
+      const fn = n * f * Math.sqrt(1 + B * n * n);
+      if (fn > 15000) break;
+      // Hammer trifft bei etwa einem Achtel der Saite: der achte Oberton fehlt fast
+      const strike = Math.abs(Math.sin(Math.PI * n / 8.3)) / Math.sin(Math.PI / 8.3);
+      const amp = level * Math.pow(n, -1.15) * (0.35 + 0.65 * strike) * (n === 1 ? 1 : 0.8);
+      const g = ctx.createGain();
+      const life = decay / (1 + 0.45 * (n - 1));
+      g.gain.setValueAtTime(0, t);
+      g.gain.linearRampToValueAtTime(amp, t + 0.0025);
+      g.gain.setTargetAtTime(amp * 0.4, t + 0.0025, 0.08 + life * 0.04); // schneller Anteil
+      g.gain.setTargetAtTime(0, t + 0.25, life * 0.32); // langer Nachklang
+      g.connect(tone);
+      const chorus = n <= 2 ? [-0.9, 0.9] : [0];
+      for (const cents of chorus) {
+        const o = ctx.createOscillator();
+        o.frequency.value = fn;
+        o.detune.value = cents;
+        if (chorus.length > 1) {
+          const half = ctx.createGain(); half.gain.value = 0.55;
+          o.connect(half).connect(g);
+        } else o.connect(g);
+        o.start(t);
+        o.stop(t + decay * 1.3 + 0.1);
+        oscs.push(o);
+      }
+    }
+    // Anschlag: kurzes, gefiltertes Klopfen
+    this.click(t, { freq: Math.min(4500, Math.max(500, f * 2.2)), q: 1.2, gain: 0.05 * velocity, dur: 0.03, dest: out });
+    this.thump(t, Math.min(180, f * 0.5 + 60), 0.035 * velocity, out);
+
+    this.pianoVoices.set(midi, { damper, oscs, undamped: midi >= 89 });
+  }
+
+  pianoNoteOff(midi, fade) {
+    const v = this.pianoVoices?.get(midi);
+    if (!v || !this.ctx) return;
+    this.pianoVoices.delete(midi);
+    const t = this.ctx.currentTime;
+    const tau = fade ?? (v.undamped ? 0.9 : 0.09);
+    v.damper.gain.cancelScheduledValues(t);
+    v.damper.gain.setTargetAtTime(0, t, tau);
+    for (const o of v.oscs) { try { o.stop(t + tau * 7); } catch { /* schon beendet */ } }
+  }
+
+  pianoAllOff() {
+    for (const m of [...(this.pianoVoices?.keys() || [])]) this.pianoNoteOff(m);
   }
 
   scheduleMusic() {

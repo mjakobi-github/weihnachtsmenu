@@ -20,10 +20,15 @@ export const OBSTACLES = [
   { x: 1.85, z: -3.3, r: 0.52, h: 1.2 }, // Ohrensessel
   { x: 2.75, z: -2.6, r: 0.3, h: 1.1 }, // Beistelltisch mit Lampe
   { x0: -1.25, x1: 1.25, z0: -5, z1: -3.95, h: 1.35 }, // Kamin mit Herdplatte und Kamingitter
+  { x0: -4, x1: -3.44, z0: 1.73, z1: 3.47, h: 1.0 }, // Anrichte an der Westwand
+  { x0: 1.43, x1: 2.97, z0: 4.3, z1: 5, h: 1.4 }, // Pianino an der Rückwand
+  { x0: 1.8, x1: 2.6, z0: 3.79, z1: 4.15, h: 0.52 }, // Klavierbank
 ];
 
 // Stehplatz neben dem Stuhl des Gastes: hierhin beim Aufstehen, von hier aus Hinsetzen
 export const STAND = { x: 0.6, z: 2.5 };
+// Stehplatz hinter der Klavierbank: hierhin beim Aufstehen vom Klavier, von hier aus Hinsetzen
+export const PIANO_STAND = { x: 2.2, z: 3.45 };
 
 // Schiebt einen Punkt aus allen Hindernissen und Wänden heraus (mehrere Durchgänge,
 // damit sich Hindernisse nicht gegenseitig wieder hineinschieben).

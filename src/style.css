@@ -251,3 +251,69 @@ button { font: inherit; color: inherit; cursor: pointer; }
 body.no-webgl #scene { display: none; }
 body.no-webgl .menu-screen { background: radial-gradient(ellipse at 50% 30%, #2a120b, #0b0706 75%); }
 body.no-webgl #closeMenuBtn { display: none; }
+
+/* ------------------------------------------------------------------ Klaviatur am Pianino */
+.piano-ui {
+  position: fixed;
+  left: 50%;
+  bottom: calc(env(safe-area-inset-bottom) + 10px);
+  width: min(96vw, 920px);
+  transform: translate(-50%, 24px);
+  z-index: 24;
+  opacity: 0; visibility: hidden;
+  transition: opacity .6s ease, transform .6s ease, visibility 0s linear .6s;
+  touch-action: none;
+}
+.piano-ui.visible { opacity: 1; visibility: visible; transform: translate(-50%, 0); transition: opacity .6s ease, transform .6s ease, visibility 0s; }
+.piano-bar {
+  display: flex; align-items: center; justify-content: center; gap: 14px;
+  margin-bottom: 8px;
+}
+.piano-bar .round-btn { width: 36px; height: 36px; font-size: 1.3rem; line-height: 1; font-family: var(--serif); }
+.piano-bar .round-btn:disabled { opacity: .3; cursor: default; }
+.piano-range {
+  min-width: 7.5em; text-align: center;
+  font-family: var(--fell-sc); font-size: .86rem; letter-spacing: .14em;
+  color: var(--gold-light);
+  text-shadow: 0 1px 3px rgba(0,0,0,.9);
+}
+.piano-keys {
+  position: relative;
+  height: clamp(110px, 26vh, 210px);
+  padding: 8px 8px 10px;
+  border-radius: 10px 10px 6px 6px;
+  background: linear-gradient(#2a120b, #160906);
+  border: 1px solid rgba(216, 181, 106, .45);
+  box-shadow: 0 10px 30px rgba(0,0,0,.6), inset 0 2px 0 rgba(216,181,106,.15);
+  touch-action: none;
+}
+.piano-keys::before { /* roter Filz hinter den Tasten */
+  content: ''; position: absolute; left: 8px; right: 8px; top: 6px; height: 3px; background: #6e1218; border-radius: 2px;
+}
+.pk { position: absolute; top: 9px; box-sizing: border-box; cursor: pointer; }
+.pk.white {
+  height: calc(100% - 19px);
+  background: linear-gradient(#f6efdc, #e7dcc0 82%, #d3c49f);
+  border: 1px solid #8f7d5c; border-top: none;
+  border-radius: 0 0 5px 5px;
+  box-shadow: inset 0 -5px 0 rgba(0,0,0,.08);
+}
+.pk.black {
+  height: 60%;
+  z-index: 2;
+  background: linear-gradient(#2c2622, #0f0c0a 75%, #1d1916);
+  border: 1px solid #000; border-top: none;
+  border-radius: 0 0 4px 4px;
+  box-shadow: 0 3px 5px rgba(0,0,0,.55), inset 0 -4px 0 rgba(255,255,255,.07);
+}
+.pk.white.down { background: linear-gradient(#e6d9b8, #d9c9a0); box-shadow: inset 0 3px 8px rgba(80,50,10,.35); }
+.pk.black.down { background: linear-gradient(#1a1512, #3a2e24); box-shadow: 0 1px 2px rgba(0,0,0,.5), 0 0 12px rgba(255,190,100,.35); }
+.pk-label {
+  position: absolute; left: 0; right: 0; bottom: 8px;
+  text-align: center; pointer-events: none;
+  font-family: var(--serif); font-size: .72rem;
+  color: rgba(70, 48, 22, .55);
+}
+.pk.black .pk-label { color: rgba(241, 220, 164, .45); bottom: 6px; }
+/* am Pianino steht der Hinweis über der Klaviatur */
+body.at-piano .hint { bottom: calc(env(safe-area-inset-bottom) + clamp(110px, 26vh, 210px) + 70px); }

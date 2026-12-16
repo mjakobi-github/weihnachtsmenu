@@ -1,4 +1,4 @@
-// Der viktorianische Salon: Wände, Boden, Kamin, Fenster, Tür, Flur, Tisch, Sessel.
+// Der viktorianische Salon: Wände, Boden, Kamin, Fenster, Tür, Flur, Tisch, Sessel, Anrichte und Pianino.
 import * as THREE from 'three';
 import * as T from './textures.js';
 import { addRoomAO } from './lighting.js';
@@ -11,11 +11,17 @@ import { cutlerySet, silverMaterial } from './tableware.js';
 import { stocking } from './stocking.js';
 import { wingChair, balloonChair, velvetMaterial } from './furniture.js';
 import { buildSideTableDecor } from './sidetable.js';
+import { buildSideboard, SIDEBOARD } from './sideboard.js';
+import { buildPiano } from './piano.js';
+import { doorWreath, mistletoe } from './doordecor.js';
 
 export const ROOM = { w: 8, d: 10, h: 3.2 };
 export const DOOR = { x: 0, z: 5, w: 1.1, h: 2.3, transomTop: 2.72 };
 export const TABLE = { x: 0, z: 0.9, r: 0.78, h: 0.76 };
 export const FIREPLACE = { z: -5 };
+// Pianino mit dem Rücken an der Südwand rechts neben der Tür (Mitte der Gehäusebreite), Anrichte an der Westwand
+export const PIANO_AT = { x: 2.2, z: 4.94 };
+export const SIDEBOARD_AT = { z: 2.6 };
 
 
 export function buildRoom(ctx) {
@@ -118,6 +124,8 @@ export function buildRoom(ctx) {
     return new THREE.ShapeGeometry(s);
   };
   const WIN = { z0: -2.75, z1: -1.15, y0: 1.0, y1: 2.65 };
+  // zweites Fenster gegenüber der Anrichte, zwischen Scherenschnitt und Klavier
+  const WIN2 = { ...WIN, z0: 2.3, z1: 3.9 };
 
   const north = new THREE.Mesh(wallWithHoles(ROOM.w, []), wallMat);
   north.position.set(0, 0, -ROOM.d / 2);
@@ -131,7 +139,7 @@ export function buildRoom(ctx) {
   west.rotation.y = Math.PI / 2;
   scene.add(west);
   // Ostwand: lokales x läuft nach +z (rotation.y = -PI/2)
-  const east = new THREE.Mesh(wallWithHoles(ROOM.d, [{ x0: WIN.z0, x1: WIN.z1, y0: WIN.y0, y1: WIN.y1 }]), wallMat);
+  const east = new THREE.Mesh(wallWithHoles(ROOM.d, [WIN, WIN2].map((w) => ({ x0: w.z0, x1: w.z1, y0: w.y0, y1: w.y1 }))), wallMat);
   east.position.set(ROOM.w / 2, 0, 0);
   east.rotation.y = -Math.PI / 2;
   scene.add(east);
@@ -378,29 +386,141 @@ export function buildRoom(ctx) {
   }
 
   // --------------------------------------------------------------- Fenster (Ostwand) mit Schnee
+  // Zwei gleich gebaute Fenster; beide schauen auf dieselbe Nachtlandschaft
+  const curtainMat = new THREE.MeshPhysicalMaterial({
+    color: 0x4e0b12, roughness: 0.75, sheen: 1, sheenRoughness: 0.4, sheenColor: new THREE.Color(0xb0404c), side: THREE.DoubleSide,
+  });
+  const winLights = [];
+  const eastWindow = (W) => {
+    const cz0 = (W.z0 + W.z1) / 2, cy0 = (W.y0 + W.y1) / 2;
+    const w = W.z1 - W.z0, h = W.y1 - W.y0;
+    // Laibung
+    woodUV(box(0.3, 0.06, w + 0.06, woodMat, ROOM.w / 2 - 0.05, W.y0 - 0.02, cz0)); // Fensterbank
+    box(0.22, h, 0.04, woodDarkMat, ROOM.w / 2 + 0.11, cy0, W.z0 - 0.02);
+    box(0.22, h, 0.04, woodDarkMat, ROOM.w / 2 + 0.11, cy0, W.z1 + 0.02);
+    box(0.22, 0.04, w + 0.08, woodDarkMat, ROOM.w / 2 + 0.11, W.y1 + 0.02, cz0);
+    box(0.22, 0.04, w + 0.08, woodDarkMat, ROOM.w / 2 + 0.11, W.y0 - 0.02, cz0); // untere Laibung bis zum Schneesims
+    // Sprossen
+    const muntinX = ROOM.w / 2 + 0.16;
+    woodUV(box(0.04, h, 0.035, woodMat, muntinX, cy0, cz0));
+    for (let k = 1; k < 3; k++) woodUV(box(0.04, 0.035, w, woodMat, muntinX, W.y0 + (h * k) / 3, cz0));
+    woodUV(box(0.05, 0.06, w, woodMat, muntinX, W.y0 + 0.03, cz0));
+    // Glas
+    const glass = new THREE.Mesh(new THREE.PlaneGeometry(w, h),
+      new THREE.MeshStandardMaterial({ color: 0x8090a8, transparent: true, opacity: 0.12, roughness: 0.05, metalness: 0.9, depthWrite: false }));
+    glass.rotation.y = -Math.PI / 2;
+    glass.position.set(muntinX + 0.01, cy0, cz0);
+    glass.renderOrder = 3;
+    scene.add(glass);
+    // Schnee auf dem äußeren Sims
+    const snowLedge = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.05, w), new THREE.MeshStandardMaterial({ color: 0xc8d4ea, roughness: 1, emissive: 0x2a3550, emissiveIntensity: 0.6 }));
+    snowLedge.position.set(ROOM.w / 2 + 0.32, W.y0 + 0.02, cz0);
+    scene.add(snowLedge);
+    // Samtvorhänge: oben breit, auf Höhe des Raffhalters zu einem Bündel gerafft und zur Seite gezogen
+    const CUR = { top: ROOM.h - 0.2, bottom: 0.04, tie: 1.15, wTop: 0.64, wTie: 0.15, wBot: 0.46, shift: 0.13, cloth: 1.0, folds: 7 };
+    const curtainShape = (y) => {
+      if (y >= CUR.tie) {
+        const t = (y - CUR.tie) / (CUR.top - CUR.tie);
+        const e = 1 - Math.pow(1 - t, 1.6);
+        return { w: CUR.wTie + (CUR.wTop - CUR.wTie) * e, shift: CUR.shift * (1 - e) };
+      }
+      const t = (CUR.tie - y) / (CUR.tie - CUR.bottom);
+      const e = Math.pow(t, 0.6);
+      return { w: CUR.wTie + (CUR.wBot - CUR.wTie) * e, shift: CUR.shift * (1 - 0.6 * e) };
+    };
+    // Faltentiefe aus erhaltener Stofflänge: je schmaler, desto tiefer die Falten
+    const foldAmp = (w) => {
+      const half = CUR.cloth / (CUR.folds * 2), proj = w / (CUR.folds * 2);
+      return 0.5 * Math.sqrt(Math.max(0, half * half - proj * proj)) + 0.006;
+    };
+    for (const side of [-1, 1]) {
+      const zc = side < 0 ? W.z0 - 0.32 : W.z1 + 0.32; // Mitte oben
+      const g = new THREE.PlaneGeometry(1, 1, 84, 70);
+      const p = g.attributes.position;
+      for (let i = 0; i < p.count; i++) {
+        const u = p.getX(i); // -0.5..0.5 quer
+        const y = CUR.bottom + (p.getY(i) + 0.5) * (CUR.top - CUR.bottom);
+        const { w, shift } = curtainShape(y);
+        const amp = foldAmp(w);
+        const ph = (u + 0.5) * CUR.folds * Math.PI * 2;
+        const depth = Math.sin(ph) * amp + Math.sin(ph * 0.5 + 1.3) * amp * 0.25;
+        // u * w quer (Welt-z), side zeigt nach außen (weg vom Fenster)
+        p.setXYZ(i, ROOM.w / 2 - 0.1 - depth - amp * 0.3, y, zc + side * shift + u * w);
+        // Saum am Boden leicht wellig
+        if (y < CUR.bottom + 0.01) p.setY(i, y + Math.sin(ph) * 0.012);
+      }
+      g.computeVertexNormals();
+      const c = new THREE.Mesh(g, curtainMat);
+      scene.add(c);
+      // Raffhalter: goldene Kordel als Ellipse um das Bündel, mit Quaste
+      const tw = curtainShape(CUR.tie).w, ta = foldAmp(tw);
+      const cx = ROOM.w / 2 - 0.1 - ta * 0.3, cz = zc + side * CUR.shift;
+      const ring = [];
+      for (let k = 0; k <= 48; k++) {
+        const a = (k / 48) * Math.PI * 2;
+        ring.push(new THREE.Vector3(cx + Math.cos(a) * (ta * 1.25 + 0.016), CUR.tie + Math.sin(a * 2) * 0.004, cz + Math.sin(a) * (tw / 2 + 0.018)));
+      }
+      const cordCurve = new THREE.CatmullRomCurve3(ring, true);
+      scene.add(new THREE.Mesh(new THREE.TubeGeometry(cordCurve, 96, 0.011, 8, true), goldMat));
+      // zweite, leicht versetzte Kordel (gedreht wirkend)
+      const ring2 = ring.map((v, k) => v.clone().add(new THREE.Vector3(0, Math.sin(k * 1.9) * 0.006 - 0.012, 0)));
+      scene.add(new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(ring2, true), 96, 0.008, 8, true), goldMat));
+      // Quaste an der Außenseite
+      const tz = cz + side * (tw / 2 + 0.02);
+      const tassel = new THREE.Group();
+      tassel.position.set(cx - 0.02, CUR.tie - 0.02, tz);
+      const knob = new THREE.Mesh(new THREE.SphereGeometry(0.022, 14, 10), goldMat);
+      knob.scale.y = 1.2;
+      knob.position.y = -0.03;
+      tassel.add(knob);
+      const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.016, 0.025, 12), goldMat);
+      neck.position.y = -0.062;
+      tassel.add(neck);
+      const fringeMat = new THREE.MeshStandardMaterial({ color: 0xc7a050, metalness: 0.6, roughness: 0.5 });
+      const fringe = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.0022, 0.0022, 0.12, 4), fringeMat, 28);
+      const fm = new THREE.Matrix4();
+      for (let k = 0; k < 28; k++) {
+        const a = (k / 28) * Math.PI * 2, rr = 0.012 + (k % 3) * 0.004;
+        fm.makeRotationFromEuler(new THREE.Euler(Math.sin(a) * 0.18, 0, -Math.cos(a) * 0.18));
+        fm.setPosition(Math.cos(a) * rr, -0.135, Math.sin(a) * rr);
+        fringe.setMatrixAt(k, fm);
+      }
+      tassel.add(fringe);
+      scene.add(tassel);
+      // Messing-Rosette an der Wand, an der die Kordel eingehängt ist
+      const ros = new THREE.Mesh(new THREE.CylinderGeometry(0.024, 0.024, 0.012, 24), brassMat);
+      ros.rotation.z = Math.PI / 2;
+      ros.position.set(ROOM.w / 2 - 0.006, CUR.tie, cz + side * (tw / 2 + 0.025));
+      scene.add(ros);
+      // Ringe an der Stange
+      for (let k = 0; k <= CUR.folds; k++) {
+        const u = k / CUR.folds - 0.5;
+        const rg = new THREE.Mesh(new THREE.TorusGeometry(0.03, 0.006, 6, 18), brassMat);
+        rg.position.set(ROOM.w / 2 - 0.12, CUR.top + 0.022, zc + u * CUR.wTop);
+        scene.add(rg);
+      }
+    }
+    const rod = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.02, w + 1.5, 10), brassMat);
+    rod.rotation.x = Math.PI / 2;
+    rod.position.set(ROOM.w / 2 - 0.12, CUR.top + 0.03, cz0);
+    scene.add(rod);
+    for (const s2 of [-1, 1]) {
+      const fin = new THREE.Mesh(new THREE.SphereGeometry(0.04, 16, 12), brassMat);
+      fin.position.set(ROOM.w / 2 - 0.12, CUR.top + 0.03, cz0 + s2 * ((w + 1.5) / 2 + 0.03));
+      scene.add(fin);
+    }
+    // Lichterkette im Fenster
+    const wl = garlandCurve(new THREE.Vector3(ROOM.w / 2 - 0.08, W.y1 + 0.05, W.z0 - 0.1), new THREE.Vector3(ROOM.w / 2 - 0.08, W.y1 + 0.05, W.z1 + 0.1), 0.22, 22);
+    wl.forEach((p, i) => winLights.push({ p, color: warmColor(i), size: 1.0 }));
+  };
+  eastWindow(WIN);
+  eastWindow(WIN2);
   const winCenterZ = (WIN.z0 + WIN.z1) / 2, winCenterY = (WIN.y0 + WIN.y1) / 2;
-  const winW = WIN.z1 - WIN.z0, winH = WIN.y1 - WIN.y0;
-  // Laibung
-  woodUV(box(0.3, 0.06, winW + 0.06, woodMat, ROOM.w / 2 - 0.05, WIN.y0 - 0.02, winCenterZ)); // Fensterbank
-  box(0.22, winH, 0.04, woodDarkMat, ROOM.w / 2 + 0.11, winCenterY, WIN.z0 - 0.02);
-  box(0.22, winH, 0.04, woodDarkMat, ROOM.w / 2 + 0.11, winCenterY, WIN.z1 + 0.02);
-  box(0.22, 0.04, winW + 0.08, woodDarkMat, ROOM.w / 2 + 0.11, WIN.y1 + 0.02, winCenterZ);
-  box(0.22, 0.04, winW + 0.08, woodDarkMat, ROOM.w / 2 + 0.11, WIN.y0 - 0.02, winCenterZ); // untere Laibung bis zum Schneesims
-  // Sprossen
-  const muntinX = ROOM.w / 2 + 0.16;
-  woodUV(box(0.04, winH, 0.035, woodMat, muntinX, winCenterY, winCenterZ));
-  for (let k = 1; k < 3; k++) woodUV(box(0.04, 0.035, winW, woodMat, muntinX, WIN.y0 + (winH * k) / 3, winCenterZ));
-  woodUV(box(0.05, 0.06, winW, woodMat, muntinX, WIN.y0 + 0.03, winCenterZ));
-  // Glas
-  const glass = new THREE.Mesh(new THREE.PlaneGeometry(winW, winH),
-    new THREE.MeshStandardMaterial({ color: 0x8090a8, transparent: true, opacity: 0.12, roughness: 0.05, metalness: 0.9, depthWrite: false }));
-  glass.rotation.y = -Math.PI / 2;
-  glass.position.set(muntinX + 0.01, winCenterY, winCenterZ);
-  glass.renderOrder = 3;
-  scene.add(glass);
+  const winH = WIN.y1 - WIN.y0;
   // Nachtlandschaft draußen
-  // 16 m breit, damit auch schräge Blicke durchs Fenster nie am Rand vorbeigehen; das quadratische Bild (9 m)
-  // setzt sich zu den Seiten gespiegelt fort, Mond und Haus bleiben dabei außer Sicht
+  // 16 m breit, damit auch schräge Blicke durch beide Fenster nicht am Rand vorbeigehen; das quadratische Bild (9 m)
+  // setzt sich zu den Seiten gespiegelt fort. Zur Rückwand hin endet die Fläche, bevor der gespiegelte Mond käme:
+  // durchs zweite Fenster sieht man nur Himmel, Hügel und Tannen
   const nightW = 16;
   const nightGeo = new THREE.PlaneGeometry(nightW, 9);
   const nuv = nightGeo.attributes.uv;
@@ -412,8 +532,12 @@ export function buildRoom(ctx) {
   night.position.set(ROOM.w / 2 + 4.5, winCenterY + 0.8, winCenterZ);
   scene.add(night);
   // Echte Tannen vor dem Fenster (verschieben sich beim Umsehen gegen den Hintergrund).
-  // Sie rahmen den Ausblick seitlich ein; über der Mitte bleibt der Himmel frei.
-  for (const [x, z, h, r, seed] of [[5.5, -4.1, 4.3, 1.25, 1], [5.3, 0.15, 4.6, 1.35, 2], [7.6, -3.3, 2.7, 0.85, 3], [7.7, -0.3, 3.1, 0.95, 4]]) {
+  // Sie rahmen den Ausblick seitlich ein; über der Mitte bleibt der Himmel frei. Die Tanne zwischen
+  // den Fenstern steht für beide am Rand, zwei weitere gehören zum Fenster an der Rückseite.
+  for (const [x, z, h, r, seed] of [
+    [5.5, -4.1, 4.3, 1.25, 1], [5.3, 0.15, 4.6, 1.35, 2], [7.6, -3.3, 2.7, 0.85, 3], [7.7, -0.3, 3.1, 0.95, 4],
+    [5.6, 5.4, 4.4, 1.3, 5], [7.9, 3.6, 2.9, 0.9, 6],
+  ]) {
     const f = snowyFir({ height: h, radius: r, seed });
     f.position.set(x, -0.6, z);
     f.rotation.y = seed;
@@ -502,112 +626,13 @@ export function buildRoom(ctx) {
     sparks.visible = true;
     return (b.z - flight.z0 + sleighW * 0.5) / flight.speed; // Sekunden, bis das Gespann das Fenster durchquert hat
   };
+  // Schneefall vor beiden Fenstern
   const snow = createSnow({
-    count: 900,
-    box: new THREE.Box3(new THREE.Vector3(ROOM.w / 2 + 0.25, 0.2, winCenterZ - 3.0), new THREE.Vector3(ROOM.w / 2 + 3.5, 4.2, winCenterZ + 3.0)),
+    count: 1600,
+    box: new THREE.Box3(new THREE.Vector3(ROOM.w / 2 + 0.25, 0.2, WIN.z0 - 2.2), new THREE.Vector3(ROOM.w / 2 + 3.5, 4.2, WIN2.z1 + 2.2)),
     pixelRatio,
   });
   scene.add(snow);
-  // Schnee auf dem äußeren Sims
-  const snowLedge = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.05, winW), new THREE.MeshStandardMaterial({ color: 0xc8d4ea, roughness: 1, emissive: 0x2a3550, emissiveIntensity: 0.6 }));
-  snowLedge.position.set(ROOM.w / 2 + 0.32, WIN.y0 + 0.02, winCenterZ);
-  scene.add(snowLedge);
-  // Samtvorhänge: oben breit, auf Höhe des Raffhalters zu einem Bündel gerafft und zur Seite gezogen
-  const CUR = { top: ROOM.h - 0.2, bottom: 0.04, tie: 1.15, wTop: 0.64, wTie: 0.15, wBot: 0.46, shift: 0.13, cloth: 1.0, folds: 7 };
-  const curtainShape = (y) => {
-    if (y >= CUR.tie) {
-      const t = (y - CUR.tie) / (CUR.top - CUR.tie);
-      const e = 1 - Math.pow(1 - t, 1.6);
-      return { w: CUR.wTie + (CUR.wTop - CUR.wTie) * e, shift: CUR.shift * (1 - e) };
-    }
-    const t = (CUR.tie - y) / (CUR.tie - CUR.bottom);
-    const e = Math.pow(t, 0.6);
-    return { w: CUR.wTie + (CUR.wBot - CUR.wTie) * e, shift: CUR.shift * (1 - 0.6 * e) };
-  };
-  // Faltentiefe aus erhaltener Stofflänge: je schmaler, desto tiefer die Falten
-  const foldAmp = (w) => {
-    const half = CUR.cloth / (CUR.folds * 2), proj = w / (CUR.folds * 2);
-    return 0.5 * Math.sqrt(Math.max(0, half * half - proj * proj)) + 0.006;
-  };
-  const curtainMat = new THREE.MeshPhysicalMaterial({
-    color: 0x4e0b12, roughness: 0.75, sheen: 1, sheenRoughness: 0.4, sheenColor: new THREE.Color(0xb0404c), side: THREE.DoubleSide,
-  });
-  for (const side of [-1, 1]) {
-    const zc = side < 0 ? WIN.z0 - 0.32 : WIN.z1 + 0.32; // Mitte oben
-    const g = new THREE.PlaneGeometry(1, 1, 84, 70);
-    const p = g.attributes.position;
-    for (let i = 0; i < p.count; i++) {
-      const u = p.getX(i); // -0.5..0.5 quer
-      const y = CUR.bottom + (p.getY(i) + 0.5) * (CUR.top - CUR.bottom);
-      const { w, shift } = curtainShape(y);
-      const amp = foldAmp(w);
-      const ph = (u + 0.5) * CUR.folds * Math.PI * 2;
-      const depth = Math.sin(ph) * amp + Math.sin(ph * 0.5 + 1.3) * amp * 0.25;
-      // u * w quer (Welt-z), side zeigt nach außen (weg vom Fenster)
-      p.setXYZ(i, ROOM.w / 2 - 0.1 - depth - amp * 0.3, y, zc + side * shift + u * w);
-      // Saum am Boden leicht wellig
-      if (y < CUR.bottom + 0.01) p.setY(i, y + Math.sin(ph) * 0.012);
-    }
-    g.computeVertexNormals();
-    const c = new THREE.Mesh(g, curtainMat);
-    scene.add(c);
-    // Raffhalter: goldene Kordel als Ellipse um das Bündel, mit Quaste
-    const tw = curtainShape(CUR.tie).w, ta = foldAmp(tw);
-    const cx = ROOM.w / 2 - 0.1 - ta * 0.3, cz = zc + side * CUR.shift;
-    const ring = [];
-    for (let k = 0; k <= 48; k++) {
-      const a = (k / 48) * Math.PI * 2;
-      ring.push(new THREE.Vector3(cx + Math.cos(a) * (ta * 1.25 + 0.016), CUR.tie + Math.sin(a * 2) * 0.004, cz + Math.sin(a) * (tw / 2 + 0.018)));
-    }
-    const cordCurve = new THREE.CatmullRomCurve3(ring, true);
-    scene.add(new THREE.Mesh(new THREE.TubeGeometry(cordCurve, 96, 0.011, 8, true), goldMat));
-    // zweite, leicht versetzte Kordel (gedreht wirkend)
-    const ring2 = ring.map((v, k) => v.clone().add(new THREE.Vector3(0, Math.sin(k * 1.9) * 0.006 - 0.012, 0)));
-    scene.add(new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(ring2, true), 96, 0.008, 8, true), goldMat));
-    // Quaste an der Außenseite
-    const tz = cz + side * (tw / 2 + 0.02);
-    const tassel = new THREE.Group();
-    tassel.position.set(cx - 0.02, CUR.tie - 0.02, tz);
-    const knob = new THREE.Mesh(new THREE.SphereGeometry(0.022, 14, 10), goldMat);
-    knob.scale.y = 1.2;
-    knob.position.y = -0.03;
-    tassel.add(knob);
-    const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.016, 0.025, 12), goldMat);
-    neck.position.y = -0.062;
-    tassel.add(neck);
-    const fringeMat = new THREE.MeshStandardMaterial({ color: 0xc7a050, metalness: 0.6, roughness: 0.5 });
-    const fringe = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.0022, 0.0022, 0.12, 4), fringeMat, 28);
-    const fm = new THREE.Matrix4();
-    for (let k = 0; k < 28; k++) {
-      const a = (k / 28) * Math.PI * 2, rr = 0.012 + (k % 3) * 0.004;
-      fm.makeRotationFromEuler(new THREE.Euler(Math.sin(a) * 0.18, 0, -Math.cos(a) * 0.18));
-      fm.setPosition(Math.cos(a) * rr, -0.135, Math.sin(a) * rr);
-      fringe.setMatrixAt(k, fm);
-    }
-    tassel.add(fringe);
-    scene.add(tassel);
-    // Messing-Rosette an der Wand, an der die Kordel eingehängt ist
-    const ros = new THREE.Mesh(new THREE.CylinderGeometry(0.024, 0.024, 0.012, 24), brassMat);
-    ros.rotation.z = Math.PI / 2;
-    ros.position.set(ROOM.w / 2 - 0.006, CUR.tie, cz + side * (tw / 2 + 0.025));
-    scene.add(ros);
-    // Ringe an der Stange
-    for (let k = 0; k <= CUR.folds; k++) {
-      const u = k / CUR.folds - 0.5;
-      const rg = new THREE.Mesh(new THREE.TorusGeometry(0.03, 0.006, 6, 18), brassMat);
-      rg.position.set(ROOM.w / 2 - 0.12, CUR.top + 0.022, zc + u * CUR.wTop);
-      scene.add(rg);
-    }
-  }
-  const rod = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.02, winW + 1.5, 10), brassMat);
-  rod.rotation.x = Math.PI / 2;
-  rod.position.set(ROOM.w / 2 - 0.12, CUR.top + 0.03, winCenterZ);
-  scene.add(rod);
-  for (const s2 of [-1, 1]) {
-    const fin = new THREE.Mesh(new THREE.SphereGeometry(0.04, 16, 12), brassMat);
-    fin.position.set(ROOM.w / 2 - 0.12, CUR.top + 0.03, winCenterZ + s2 * ((winW + 1.5) / 2 + 0.03));
-    scene.add(fin);
-  }
   // Mondlicht: das Fensterbild fällt kühl und weich auf den Boden (nur eine Fläche, kein echtes Licht).
   // Die Richtung kommt vom Mond im Nachthimmel durch die Fenstermitte.
   {
@@ -631,11 +656,6 @@ export function buildRoom(ctx) {
     moonPatch.userData.noShadow = moonPatch.userData.noContact = moonPatch.userData.noCast = true;
     scene.add(moonPatch);
   }
-  // Lichterkette im Fenster
-  const winLights = [];
-  const wl = garlandCurve(new THREE.Vector3(ROOM.w / 2 - 0.08, WIN.y1 + 0.05, WIN.z0 - 0.1), new THREE.Vector3(ROOM.w / 2 - 0.08, WIN.y1 + 0.05, WIN.z1 + 0.1), 0.22, 22);
-  wl.forEach((p, i) => winLights.push({ p, color: warmColor(i), size: 1.0 }));
-
   // Silhouetten-Porträts
   const silMat = (v) => new THREE.MeshStandardMaterial({ map: T.toTexture(T.silhouetteCanvas(v)), roughness: 0.6 });
   const oval = (v, pos, rotY) => {
@@ -663,6 +683,31 @@ export function buildRoom(ctx) {
   fg.position.set(-ROOM.w / 2 + 0.03, 0, 2.6);
   scene.add(fg);
   frame(fg, 1.2, 0.86, 0.09, goldMat, new THREE.Vector3(0, 1.85, 0));
+
+  // --------------------------------------------------------------- Anrichte unter dem Gemälde, Pianino an der Rückwand
+  const ribbonMat = velvetMaterial(0x8a1420);
+  const sideboard = buildSideboard({ woodMat, woodDarkMat, marbleMat, brassMat, goldMat, candleMat, woodUV, candlestick, greenery });
+  sideboard.group.rotation.y = Math.PI / 2; // Front zum Raum (+x)
+  sideboard.group.position.set(-ROOM.w / 2 + 0.06 + SIDEBOARD.d / 2, 0, SIDEBOARD_AT.z);
+  scene.add(sideboard.group);
+  const piano = buildPiano({ woodMat, woodDarkMat, brassMat, goldMat, candleMat, velvetMat, woodUV, candlestick, greenery });
+  piano.group.rotation.y = Math.PI; // Klaviatur zum Raum (−z)
+  piano.group.position.set(PIANO_AT.x, 0, PIANO_AT.z);
+  scene.add(piano.group);
+  updaters.push(...piano.updaters);
+  // Kerzenschein an Anrichte und Pianino: schwache Lichter mit kurzer Reichweite, damit die Rückseite
+  // des Raums nicht im Dunkeln liegt (in der niedrigen Qualitätsstufe abgeschaltet, die Flammen bleiben)
+  const backLight = (color, x, y, z, base, seed) => {
+    const l = new THREE.PointLight(color, base, 4.2, 2);
+    l.position.set(x, y, z);
+    scene.add(l);
+    updaters.push((dt, t) => {
+      l.intensity = base * (0.9 + 0.06 * Math.sin(t * (11 + seed)) * Math.sin(t * (4.1 + seed)) + 0.04 * Math.sin(t * 27 + seed));
+    });
+    return l;
+  };
+  const sideboardLight = backLight(0xffa048, -3.0, 1.6, SIDEBOARD_AT.z, 1.8, 0.7);
+  const pianoLight = backLight(0xffa048, PIANO_AT.x - 0.5, 1.75, PIANO_AT.z - 1.15, 1.3, 1.9);
 
   // --------------------------------------------------------------- Ohrensessel rechts vom Kamin
   const chair = wingChair(velvetMat, woodMat, brassMat);
@@ -692,6 +737,18 @@ export function buildRoom(ctx) {
   const door = buildDoor({ woodMat, woodDarkMat, brassMat });
   door.group.userData.noShadow = true; // bewegt sich: nicht in die (selten erneuerte) Schattenkarte
   scene.add(door.group);
+  // Tannenkranz an einem Samtband auf der Raumseite des Türblatts
+  const wreath = doorWreath({ greenery, velvetMat: ribbonMat, goldMat });
+  wreath.rotation.y = Math.PI;
+  wreath.position.set(0, 1.74, -0.045);
+  door.leaf.add(wreath);
+  const wreathBand = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.4, 0.003), ribbonMat);
+  wreathBand.position.set(0, 2.11, -0.028);
+  door.leaf.add(wreathBand);
+  // Mistelzweig vor dem Türsturz, über Kopfhöhe
+  const mistle = mistletoe({ velvetMat: ribbonMat, drop: 0.55 });
+  mistle.position.set(DOOR.x, ROOM.h, DOOR.z - 0.45);
+  scene.add(mistle);
   const hall = buildHallway({ wallMat, floorMat, woodDarkMat, brassMat, candleMat, glowTex });
   scene.add(hall.group);
   updaters.push(...hall.updaters);
@@ -766,12 +823,13 @@ export function buildRoom(ctx) {
     updaters,
     door,
     table,
+    piano,
     candles,
     pixelRatioTargets: [embers.material, snow.material, lights.material, dust.material, table.lights.material],
     glowTex,
     fireLight,
     // kleine Nebenlichter, die in der niedrigen Qualitätsstufe abgeschaltet werden (ihr Glühen bleibt)
-    optionalLights: [lampLight, hall.doorGlow],
+    optionalLights: [lampLight, hall.doorGlow, sideboardLight, pianoLight],
     tableTopY: TABLE.h + 0.0015,
     // Fenstermitte (für den Blicktest) und der Start des Schlittenflugs
     windowCenter: new THREE.Vector3(ROOM.w / 2, winCenterY, winCenterZ),
@@ -954,7 +1012,7 @@ function buildDoor({ woodMat, woodDarkMat, brassMat }) {
   group.add(spill);
 
   return {
-    group, hinge, gap, spill, keyhole,
+    group, hinge, leaf, gap, spill, keyhole,
     setOpen(k) {
       hinge.rotation.y = k * 1.7;
       gap.material.opacity = 1 - k;

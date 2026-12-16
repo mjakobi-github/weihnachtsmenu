@@ -5,7 +5,7 @@ export const TIER_ORDER = ['low', 'mid', 'high'];
 
 export const TIERS = {
   // maxPixelRatio: Obergrenze der Renderauflösung, msaa: Kantenglättung,
-  // shadowFlicker: Feuerschatten bewegt sich, extraLights: Lampe und Türschein als echte Lichter
+  // shadowFlicker: Feuerschatten bewegt sich, extraLights: Lampe, Türschein und Kerzenschein an Anrichte und Pianino als echte Lichter
   high: { maxPixelRatio: 2, msaa: 4, shadowFlicker: true, extraLights: true },
   mid: { maxPixelRatio: 1.5, msaa: 4, shadowFlicker: false, extraLights: true },
   low: { maxPixelRatio: 1, msaa: 2, shadowFlicker: false, extraLights: false },
