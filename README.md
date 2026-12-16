@@ -92,7 +92,8 @@ not required. Example configurations for nginx and Caddy are in the [German READ
 - **Procedural canvas textures**: wallpaper, floorboards, marble, bricks, rug, paintings, paper, seal
 - **Procedural spatial sound** (Web Audio, HRTF): fire from the right direction, door, footsteps, paper,
   seal breaking, music box playing "Silent Night"
-- Adapts resolution on slow phones; without WebGL the menu card is shown directly
+- Three quality levels (high/medium/low), picked from the device and adjusted automatically while running,
+  in both directions; force one with `?q=low`, `?q=mid` or `?q=high`. Without WebGL the menu card is shown directly
 
 ## License
 

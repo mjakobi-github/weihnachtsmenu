@@ -1,0 +1,85 @@
+// Qualitätsstufen und automatische Anpassung an die Leistung des Geräts.
+// Reine Logik ohne three.js, damit sie sich mit node --test prüfen lässt.
+
+export const TIER_ORDER = ['low', 'mid', 'high'];
+
+export const TIERS = {
+  // maxPixelRatio: Obergrenze der Renderauflösung, msaa: Kantenglättung,
+  // bloomScale: Auflösung des Leuchtens relativ zur Standardgröße,
+  // shadowFlicker: Feuerschatten bewegt sich, extraLights: Lampe und Türschein als echte Lichter
+  high: { maxPixelRatio: 2, msaa: 4, bloomScale: 1, shadowFlicker: true, extraLights: true },
+  mid: { maxPixelRatio: 1.5, msaa: 4, bloomScale: 1, shadowFlicker: false, extraLights: true },
+  low: { maxPixelRatio: 1, msaa: 2, bloomScale: 0.5, shadowFlicker: false, extraLights: false },
+};
+
+const WEAK_GPU = /mali-[4t]|mali-g(31|51|52|57)\b|adreno\D*[3-5]\d\d\b|adreno\D*6[01]\d\b|powervr|swiftshader|llvmpipe|software/i;
+
+// Startstufe aus dem, was der Browser über das Gerät verrät
+export function guessTier({ mobile = false, memory, cores, gpu = '' } = {}) {
+  if (WEAK_GPU.test(gpu)) return 'low';
+  if (mobile && ((memory && memory <= 3) || (cores && cores <= 4))) return 'low';
+  // Handys starten in der Mitte und steigen auf, wenn genug Reserve da ist
+  return mobile ? 'mid' : 'high';
+}
+
+// Erzwungene Stufe aus dem Link, z. B. ?q=low
+export function forcedTier(search = '') {
+  const q = new URLSearchParams(search).get('q');
+  return TIER_ORDER.includes(q) ? q : null;
+}
+
+// Misst Bildzeiten in Fenstern von ~2 s und entscheidet über Ab- oder Aufstieg.
+// Abstieg sofort bei unter ~40 fps, Aufstieg erst nach drei flüssigen Fenstern.
+// Eine Stufe, die nach einem Aufstieg wieder verlassen werden musste, wird gesperrt (kein Pendeln).
+export class QualityGovernor {
+  constructor(tier, { window = 2, slow = 1 / 40, fast = 1 / 56, upAfter = 3 } = {}) {
+    this.tier = tier;
+    this.opts = { window, slow, fast, upAfter };
+    this.ceiling = TIER_ORDER.length - 1;
+    this.enteredByUp = false;
+    this.goodWindows = 0;
+    this.hold(1.5);
+  }
+
+  // Messung für eine Weile aussetzen (Laden, Shader-Übersetzung, Tab war im Hintergrund)
+  hold(seconds) {
+    this.holdLeft = seconds;
+    this.sum = 0;
+    this.frames = 0;
+    this.elapsed = 0;
+  }
+
+  // Eine Bildzeit in Sekunden einspeisen; liefert die neue Stufe oder null
+  sample(dt) {
+    if (!(dt > 0)) return null;
+    if (this.holdLeft > 0) { this.holdLeft -= dt; return null; }
+    // einzelne Riesenaussetzer (z. B. Garbage Collection) nicht überbewerten
+    const d = Math.min(dt, 0.1);
+    this.sum += d;
+    this.frames++;
+    this.elapsed += d;
+    if (this.elapsed < this.opts.window) return null;
+    const avg = this.sum / this.frames;
+    this.sum = 0; this.frames = 0; this.elapsed = 0;
+
+    const i = TIER_ORDER.indexOf(this.tier);
+    if (avg > this.opts.slow && i > 0) {
+      if (this.enteredByUp) this.ceiling = i - 1;
+      return this.change(TIER_ORDER[i - 1], false);
+    }
+    if (avg < this.opts.fast && i < this.ceiling) {
+      if (++this.goodWindows >= this.opts.upAfter) return this.change(TIER_ORDER[i + 1], true);
+    } else {
+      this.goodWindows = 0;
+    }
+    return null;
+  }
+
+  change(tier, up) {
+    this.tier = tier;
+    this.enteredByUp = up;
+    this.goodWindows = 0;
+    this.hold(1);
+    return tier;
+  }
+}

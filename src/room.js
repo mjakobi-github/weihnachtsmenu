@@ -620,6 +620,8 @@ export function buildRoom(ctx) {
     pixelRatioTargets: [embers.material, snow.material, lights.material, dust.material, table.lights.material],
     glowTex,
     fireLight,
+    // kleine Nebenlichter, die in der niedrigen Qualitätsstufe abgeschaltet werden (ihr Glühen bleibt)
+    optionalLights: [lampLight, hall.doorGlow],
     tableTopY: TABLE.h + 0.0015,
   };
 }
@@ -877,7 +879,7 @@ function buildHallway({ wallMat, floorMat, woodDarkMat, brassMat, candleMat }) {
   const doorGlow = new THREE.PointLight(0xff9040, 0.9, 0, 2);
   doorGlow.position.set(0, 2.5, z0 + 0.4);
   group.add(doorGlow);
-  return { group, updaters };
+  return { group, updaters, doorGlow };
 }
 
 function buildTable({ woodMat, brassMat, goldMat, candleMat, glowTex }) {

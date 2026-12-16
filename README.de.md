@@ -136,7 +136,8 @@ Im Heimnetz am besten eine feste IP-Adresse für den Server einstellen, damit di
 - **Prozedurale Texturen** auf Canvas: Tapete, Dielen, Marmor, Ziegel, Teppich, Gemälde, Papier, Siegel
 - **Prozeduraler Raumklang** (Web Audio, HRTF): Kaminfeuer aus der richtigen Richtung, Tür, Schritte,
   Papier, Siegelbruch, Spieluhr mit „Stille Nacht“
-- Passt die Auflösung an langsame Telefone an; ohne WebGL erscheint direkt die Menükarte
+- Drei Qualitätsstufen (hoch/mittel/niedrig), aus dem Gerät geschätzt und während des Laufens in beide Richtungen
+  angepasst; erzwingen mit `?q=low`, `?q=mid` oder `?q=high`. Ohne WebGL erscheint direkt die Menükarte
 
 ## Lizenz
 

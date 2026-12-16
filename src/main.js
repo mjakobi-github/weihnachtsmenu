@@ -26,6 +26,7 @@ import { buildEnvelope, ENV, CARD } from './envelope.js';
 import { shaderTime, FinishShader } from './effects.js';
 import { SoundScape } from './audio.js';
 import { tween, wait, updateTweens, ease, clamp, damp, lerp } from './util.js';
+import { TIERS, QualityGovernor, guessTier, forcedTier } from './quality.js';
 import { WALK, move as moveWalk, stepToward, pickFloor, findPath, prepareWalk } from './walk.js';
 
 // ============================================================================ Gast und Menü
@@ -163,14 +164,16 @@ class App {
     this.keys = new Set();
     this.walkBtnMode = '';
     this.timer = new THREE.Timer();
-    this.frameTimes = [];
-    this.quality = 2;
   }
 
   async init() {
     const canvas = $('scene');
     const renderer = (this.renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance', stencil: false }));
-    this.pixelRatio = Math.min(window.devicePixelRatio || 1, 2);
+    // Qualitätsstufe: per Link erzwungen (?q=low|mid|high) oder aus dem Gerät geschätzt und danach laufend angepasst
+    const forced = forcedTier(location.search);
+    this.tier = forced || guessTier(deviceInfo(renderer));
+    this.governor = forced ? null : new QualityGovernor(this.tier);
+    this.pixelRatio = Math.min(window.devicePixelRatio || 1, TIERS[this.tier].maxPixelRatio);
     renderer.setPixelRatio(this.pixelRatio);
     renderer.setSize(window.innerWidth, window.innerHeight, false);
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -213,8 +216,10 @@ class App {
     // Schatten des Kaminfeuers, gebackene Kontaktschatten und echte Raumspiegelung
     this.fireLight = room.fireLight;
     this.fireLightBase = room.fireLight.position.clone();
-    this.shadowFlicker = true;
+    this.shadowFlicker = TIERS[this.tier].shadowFlicker;
     this.shadowFrame = 0;
+    this.optionalLights = room.optionalLights;
+    this.setExtraLights(TIERS[this.tier].extraLights);
     setupFireShadows(renderer, scene, room.fireLight);
     bakeContactShadow(renderer, scene, {
       center: new THREE.Vector3(0, 0.0075, 0), width: ROOM.w, depth: ROOM.d, height: 0.5, res: 1024, blur: 3.2, opacity: 0.92,
@@ -249,12 +254,16 @@ class App {
 
     // Nachbearbeitung
     const size = renderer.getDrawingBufferSize(new THREE.Vector2());
-    const rt = new THREE.WebGLRenderTarget(size.x, size.y, { type: THREE.HalfFloatType, samples: 4 });
+    const rt = new THREE.WebGLRenderTarget(size.x, size.y, { type: THREE.HalfFloatType, samples: TIERS[this.tier].msaa });
     const composer = (this.composer = new EffectComposer(renderer, rt));
     composer.setPixelRatio(this.pixelRatio);
     composer.setSize(window.innerWidth, window.innerHeight);
     composer.addPass(new RenderPass(scene, this.camera));
     this.bloom = new UnrealBloomPass(new THREE.Vector2(window.innerWidth / 2, window.innerHeight / 2), 0.42, 0.5, 0.95);
+    // Leuchten in der niedrigen Stufe in geringerer Auflösung rechnen
+    this.bloomScale = TIERS[this.tier].bloomScale;
+    const bloomSetSize = this.bloom.setSize.bind(this.bloom);
+    this.bloom.setSize = (w, h) => bloomSetSize(Math.max(2, Math.round(w * this.bloomScale)), Math.max(2, Math.round(h * this.bloomScale)));
     composer.addPass(this.bloom);
     composer.addPass(new OutputPass());
     this.finish = new ShaderPass(FinishShader);
@@ -272,11 +281,60 @@ class App {
     this.setLookAt(this.cam, this.cam.pos, new THREE.Vector3(0, 1.3, DOOR.z));
     this.room.door.setOpen(0);
 
-    // Shader vorkompilieren, damit es beim Start nicht ruckelt
-    renderer.compile(scene, this.camera);
+    // Shader vorab übersetzen (parallel, wo der Browser es kann), damit es beim ersten Umsehen nicht ruckelt
+    await this.compileScene();
     this.state = 'door';
     renderer.setAnimationLoop((ts) => this.frame(ts));
     tween(2.2, (k) => (this.finish.uniforms.uFade.value = k), ease.outCubic);
+    // Variante mit der anderen Lichterzahl im Hintergrund vorbereiten, damit ein Stufenwechsel nicht hakt
+    if (this.governor) this.precompileLightVariant();
+    document.addEventListener('visibilitychange', () => this.governor?.hold(1.5));
+  }
+
+  // Lampe und Türschein als echte Lichter an oder aus (ihr Glühen bleibt sichtbar)
+  setExtraLights(on) {
+    for (const l of this.optionalLights) l.visible = on;
+  }
+
+  // Shader für das Ziel übersetzen, in das wirklich gerendert wird (Puffer der Nachbearbeitung:
+  // ohne Tonemapping, linearer Farbraum), sonst passen die vorab übersetzten Programme nicht.
+  // compile() arbeitet sofort; erst das Warten auf den Grafiktreiber läuft im Hintergrund.
+  compileScene() {
+    const r = this.renderer;
+    const prev = r.getRenderTarget();
+    r.setRenderTarget(this.composer.readBuffer);
+    const done = r.compileAsync(this.scene, this.camera);
+    r.setRenderTarget(prev);
+    return done;
+  }
+
+  // Lichtzustand der anderen Stufe kurz einschalten, übersetzen und sofort zurück;
+  // dazwischen wird kein Bild gezeigt. Die Programme bleiben am Material zwischengespeichert.
+  async precompileLightVariant() {
+    const on = TIERS[this.tier].extraLights;
+    this.setExtraLights(!on);
+    const done = this.compileScene();
+    this.setExtraLights(on);
+    try { await done; } catch { /* nur Vorbereitung */ }
+  }
+
+  // Qualitätsstufe übernehmen
+  applyTier(name) {
+    const q = TIERS[name];
+    this.tier = name;
+    this.setExtraLights(q.extraLights);
+    if (this.shadowFlicker !== q.shadowFlicker) {
+      this.shadowFlicker = q.shadowFlicker;
+      this.fireLight.position.copy(this.fireLightBase);
+      this.renderer.shadowMap.needsUpdate = true;
+    }
+    for (const rt of [this.composer.renderTarget1, this.composer.renderTarget2]) {
+      if (rt.samples !== q.msaa) { rt.samples = q.msaa; rt.dispose(); }
+    }
+    this.bloomScale = q.bloomScale;
+    this.pixelRatio = Math.min(window.devicePixelRatio || 1, q.maxPixelRatio);
+    this.resize();
+    if (import.meta.env.DEV) console.info('[Qualität]', name);
   }
 
   // ---------------------------------------------------------------- Kamera
@@ -869,7 +927,8 @@ class App {
   // ---------------------------------------------------------------- Render-Schleife
   frame(ts) {
     this.timer.update(ts);
-    const dt = Math.min(this.timer.getDelta(), this.maxDt || 0.05);
+    const rawDt = this.timer.getDelta();
+    const dt = Math.min(rawDt, this.maxDt || 0.05);
     const t = this.timer.getElapsed();
     shaderTime.value = t;
     updateTweens(dt);
@@ -913,7 +972,10 @@ class App {
     this.updateHeatHaze();
     sound.setListener(this.camera);
     this.composer.render(dt);
-    this.adaptQuality(dt);
+    if (this.governor && !this.qualityLocked) {
+      const next = this.governor.sample(rawDt);
+      if (next) this.applyTier(next);
+    }
   }
 
   // Bildbereich über dem Feuer für das Hitzeflimmern im Finish-Shader
@@ -947,27 +1009,19 @@ class App {
     );
     this.renderer.shadowMap.needsUpdate = true;
   }
+}
 
-  // Bei schwacher Grafik erst Schatten-Flackern einfrieren, dann Auflösung senken, dann Bloom abschalten
-  adaptQuality(dt) {
-    if (this.qualityLocked) return;
-    this.frameTimes.push(dt);
-    if (this.frameTimes.length < 90) return;
-    const avg = this.frameTimes.reduce((a, b) => a + b, 0) / this.frameTimes.length;
-    this.frameTimes.length = 0;
-    if (avg > 1 / 45 && this.shadowFlicker) {
-      this.shadowFlicker = false;
-      this.fireLight.position.copy(this.fireLightBase);
-      this.renderer.shadowMap.needsUpdate = true;
-    } else if (avg > 1 / 40 && this.pixelRatio > 1) {
-      this.pixelRatio = Math.max(1, this.pixelRatio - 0.4);
-      this.resize();
-    } else if (avg > 1 / 30 && this.bloom.enabled) {
-      this.bloom.enabled = false;
-    } else if (avg < 1 / 55) {
-      this.qualityLocked = true;
-    }
-  }
+// Was der Browser über das Gerät verrät, für die Startstufe
+function deviceInfo(renderer) {
+  const nav = navigator;
+  const mobile = /Android|iPhone|iPad|iPod|Mobi/i.test(nav.userAgent) || (nav.maxTouchPoints > 1 && /Mac/.test(nav.platform));
+  let gpu = '';
+  try {
+    const gl = renderer.getContext();
+    const ext = gl.getExtension('WEBGL_debug_renderer_info');
+    gpu = String(gl.getParameter(ext ? ext.UNMASKED_RENDERER_WEBGL : gl.RENDERER) || '');
+  } catch { /* unbekannt */ }
+  return { mobile, memory: nav.deviceMemory, cores: nav.hardwareConcurrency, gpu };
 }
 
 // kürzeste Winkeldifferenz von a nach b
