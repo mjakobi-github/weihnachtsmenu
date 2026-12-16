@@ -26,7 +26,7 @@ import { buildEnvelope, ENV, CARD } from './envelope.js';
 import { shaderTime, FinishShader } from './effects.js';
 import { SoundScape } from './audio.js';
 import { tween, wait, updateTweens, ease, clamp, damp, lerp } from './util.js';
-import { TIERS, QualityGovernor, guessTier, forcedTier, bloomSize } from './quality.js';
+import { TIERS, QualityGovernor, FramePacer, guessTier, forcedTier, bloomSize } from './quality.js';
 import { WALK, move as moveWalk, stepToward, pickFloor, findPath, prepareWalk } from './walk.js';
 
 // ============================================================================ Gast und Menü
@@ -283,6 +283,7 @@ class App {
     // Shader vorab übersetzen (parallel, wo der Browser es kann), damit es beim ersten Umsehen nicht ruckelt
     await this.compileScene();
     this.state = 'door';
+    this.pacer = new FramePacer({ maxFps: 60 });
     renderer.setAnimationLoop((ts) => this.frame(ts));
     tween(2.2, (k) => (this.finish.uniforms.uFade.value = k), ease.outCubic);
     // Variante mit der anderen Lichterzahl im Hintergrund vorbereiten, damit ein Stufenwechsel nicht hakt
@@ -474,6 +475,7 @@ class App {
 
   openHtml() {
     this.state = 'menu';
+    this.menuSince = performance.now();
     openHtmlMenu();
     show(ui.controls, true);
     // 3D-Karte ausblenden, sobald die HTML-Karte sichtbar ist
@@ -887,6 +889,7 @@ class App {
       this.skipped = true;
       show(ui.intro, false);
       this.state = 'menu-direct';
+      this.menuSince = performance.now();
       openHtmlMenu('Zurück');
       show(ui.controls, true);
     });
@@ -923,10 +926,23 @@ class App {
   }
 
   // ---------------------------------------------------------------- Render-Schleife
+  // Bei offener Menükarte (nach dem Aufklappen) liegt die Szene nur unscharf dahinter:
+  // dann genügen ~15 Bilder/s, das schont Akku und Wärme
+  menuThrottled(ts) {
+    return (this.state === 'menu' || this.state === 'menu-direct') && ts - this.menuSince > 1300;
+  }
+
   frame(ts) {
+    const throttled = this.menuThrottled(ts);
+    if (!this.pacer.tick(ts, throttled ? 1000 / 15 : 0)) return;
+    // Gedrosselte Bilder nicht als Ruckeln werten; danach kurz neu einschwingen lassen
+    if (throttled !== !!this.wasThrottled) {
+      this.wasThrottled = throttled;
+      if (!throttled) this.governor?.hold(1);
+    }
     this.timer.update(ts);
     const rawDt = this.timer.getDelta();
-    const dt = Math.min(rawDt, this.maxDt || 0.05);
+    const dt = Math.min(rawDt, this.maxDt || (throttled ? 0.1 : 0.05));
     const t = this.timer.getElapsed();
     shaderTime.value = t;
     updateTweens(dt);
@@ -970,7 +986,7 @@ class App {
     this.updateHeatHaze();
     sound.setListener(this.camera);
     this.composer.render(dt);
-    if (this.governor && !this.qualityLocked) {
+    if (this.governor && !this.qualityLocked && !throttled) {
       const next = this.governor.sample(rawDt);
       if (next) this.applyTier(next);
     }

@@ -90,3 +90,42 @@ export class QualityGovernor {
     return tier;
   }
 }
+
+// Bildtakt: begrenzt auf höchstens maxFps, indem bei schnellen Displays nur jeder n-te
+// Rückruf gerendert wird (ganzzahlig, damit der Abstand gleichmäßig bleibt: 120 Hz → 60,
+// 144 Hz → 72, 90 Hz bleibt 90). Mit minInterval lässt sich zusätzlich drosseln (Menü).
+export class FramePacer {
+  constructor({ maxFps = 60, sampleSize = 60 } = {}) {
+    this.maxFps = maxFps;
+    this.sampleSize = sampleSize;
+    this.deltas = [];
+    this.refreshMs = 0;
+    this.divisor = 1;
+    this.count = 0;
+    this.lastTs = null;
+    this.lastRender = -Infinity;
+  }
+
+  // Für jeden Bildrückruf aufrufen; true heißt: dieses Bild rendern
+  tick(ts, minInterval = 0) {
+    if (this.lastTs !== null) this.measure(ts - this.lastTs);
+    this.lastTs = ts;
+    if (++this.count < this.divisor) return false;
+    if (ts - this.lastRender < minInterval - this.refreshMs / 2) return false;
+    this.count = 0;
+    this.lastRender = ts;
+    return true;
+  }
+
+  // Bildwiederholrate aus den kürzesten Abständen schätzen (gerenderte Bilder dauern länger)
+  measure(delta) {
+    if (!(delta > 0) || delta > 100) return; // Hintergrund-Tab o. Ä.
+    this.deltas.push(delta);
+    if (this.deltas.length < this.sampleSize) return;
+    const sorted = this.deltas.sort((a, b) => a - b);
+    this.refreshMs = sorted[Math.floor(sorted.length * 0.2)];
+    this.deltas = [];
+    const hz = 1000 / this.refreshMs;
+    this.divisor = Math.max(1, Math.floor(hz / this.maxFps + 0.05));
+  }
+}

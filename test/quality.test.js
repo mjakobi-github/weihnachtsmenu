@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { QualityGovernor, guessTier, forcedTier, bloomSize } from '../src/quality.js';
+import { QualityGovernor, FramePacer, guessTier, forcedTier, bloomSize } from '../src/quality.js';
 
 // n Sekunden lang Bilder mit fester Dauer einspeisen; liefert alle Stufenwechsel
 function run(g, seconds, dt) {
@@ -75,5 +75,48 @@ test('Leuchten rechnet unabhängig von der Auflösungsstufe immer gleich groß',
   // der Composer meldet Puffergröße = CSS-Größe × pixelRatio
   for (const pr of [1, 1.5, 2]) {
     assert.deepEqual(bloomSize(400 * pr, 860 * pr, pr), [800, 1720]);
+  }
+});
+
+// Bildschirm mit hz Hertz für n Sekunden simulieren; liefert die gerenderten Bilder pro Sekunde
+// (gemessen in der letzten Sekunde, nach der Einschwingzeit)
+function pace(p, hz, seconds, minInterval = 0, t0 = 1000) {
+  const step = 1000 / hz;
+  let rendered = 0;
+  const total = Math.round(hz * seconds);
+  for (let i = 0; i < total; i++) {
+    const ts = t0 + i * step;
+    if (p.tick(ts, minInterval) && i >= total - hz) rendered++;
+  }
+  return rendered;
+}
+
+test('Bildtakt: 120 Hz wird auf 60 Bilder/s halbiert', () => {
+  assert.equal(pace(new FramePacer(), 120, 3), 60);
+});
+
+test('Bildtakt: 60 Hz und 90 Hz bleiben unverändert (gleichmäßig, kein Ruckeln)', () => {
+  assert.equal(pace(new FramePacer(), 60, 3), 60);
+  assert.equal(pace(new FramePacer(), 90, 3), 90);
+});
+
+test('Bildtakt: 144 Hz ergibt 72 Bilder/s, nie unter 60', () => {
+  assert.equal(pace(new FramePacer(), 144, 3), 72);
+});
+
+test('Bildtakt: vor der ersten Messung wird jedes Bild gerendert', () => {
+  const p = new FramePacer();
+  for (let i = 0; i < 10; i++) assert.equal(p.tick(1000 + i * 1000 / 120), true);
+});
+
+test('Bildtakt: langsames Gerät wird nicht zusätzlich gebremst', () => {
+  // schafft nur 30 Bilder/s auf 120 Hz: Rückrufe kommen dann nur alle ~33 ms
+  assert.equal(pace(new FramePacer(), 30, 3), 30);
+});
+
+test('Drosselung beim Menü: etwa 15 Bilder/s, unabhängig von der Bildwiederholrate', () => {
+  for (const hz of [60, 90, 120]) {
+    const n = pace(new FramePacer(), hz, 3, 1000 / 15);
+    assert.ok(n >= 14 && n <= 16, `${hz} Hz → ${n}`);
   }
 });
