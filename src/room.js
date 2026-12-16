@@ -10,6 +10,7 @@ import { sprigGeometry, sprigMaterial, orientSprig, snowyFir } from './foliage.j
 import { cutlerySet, silverMaterial } from './tableware.js';
 import { stocking } from './stocking.js';
 import { wingChair, balloonChair, velvetMaterial } from './furniture.js';
+import { buildSideTableDecor } from './sidetable.js';
 
 export const ROOM = { w: 8, d: 10, h: 3.2 };
 export const DOOR = { x: 0, z: 5, w: 1.1, h: 2.3, transomTop: 2.72 };
@@ -533,17 +534,14 @@ export function buildRoom(ctx) {
   stl.position.y = 0.31; side.add(stl);
   const stb = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.2, 0.04, 18), woodMat);
   stb.position.y = 0.02; side.add(stb);
-  const book = box(0.16, 0.035, 0.22, new THREE.MeshStandardMaterial({ color: 0x3d1a12, roughness: 0.7 }), 0.02, 0.655, 0.05, side);
-  book.rotation.y = 0.3;
-  box(0.15, 0.03, 0.2, new THREE.MeshStandardMaterial({ color: 0xe8dcc0 }), 0.025, 0.655, 0.05, side).rotation.y = 0.3;
-  // Öllampe mit Milchglas
-  const lampBase = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.07, 0.2, 16), brassMat);
-  lampBase.position.set(-0.08, 0.735, -0.05); side.add(lampBase);
-  const shade = new THREE.Mesh(new THREE.SphereGeometry(0.09, 20, 14), new THREE.MeshStandardMaterial({ color: 0xffe2b0, emissive: 0xffa850, emissiveIntensity: 1.6, roughness: 0.4 }));
-  shade.position.set(-0.08, 0.92, -0.05); side.add(shade);
+  // Bücherstapel und Petroleumlampe (src/sidetable.js); Licht sitzt in der Schirmmitte
   const lampLight = new THREE.PointLight(0xffb060, 1.6, 0, 2);
-  lampLight.position.set(2.67, 1.0, -2.65);
+  lampLight.position.set(2.67, 0.99, -2.66);
   scene.add(lampLight);
+  const decor = buildSideTableDecor({ brassMat, glowTex, light: lampLight });
+  decor.group.position.y = 0.635;
+  side.add(decor.group);
+  updaters.push(decor.update);
 
   // --------------------------------------------------------------- Tür, Oberlicht und Flur
   const door = buildDoor({ woodMat, woodDarkMat, brassMat });

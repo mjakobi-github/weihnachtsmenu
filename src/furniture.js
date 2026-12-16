@@ -251,32 +251,29 @@ export function balloonChair(wood, velvet, brass) {
     leg.position.set(sx * 0.19, 0, 0.17);
     g.add(leg);
   }
-  // Hinterbeine gehen in die Rückenstreben über (ausgestellt, geschwungen)
+  // Hinterbeine, Taille und Ballonrahmen als EIN durchgehender Rohrzug:
+  // getrennte Rohre stießen an der Taille mit offenen Enden im Knick aneinander
+  // und ließen dort eine Lücke im Material.
   const r = 0.015;
-  for (const sx of [-1, 1]) {
-    const c = new THREE.CatmullRomCurve3([
-      new THREE.Vector3(sx * 0.17, 0, -0.3),
-      new THREE.Vector3(sx * 0.165, 0.2, -0.22),
-      new THREE.Vector3(sx * 0.165, SEAT - 0.03, -0.18),
-      new THREE.Vector3(sx * 0.15, SEAT + 0.08, -0.2),
-      new THREE.Vector3(sx * 0.11, SEAT + 0.15, -0.22),
-    ]);
-    g.add(new THREE.Mesh(new THREE.TubeGeometry(c, 40, r, 8, false), wood));
-  }
-  // Ballonrahmen: Taille unten, oben weit gerundet
+  const leg = (sx) => [
+    new THREE.Vector3(sx * 0.17, 0, -0.3),
+    new THREE.Vector3(sx * 0.165, 0.2, -0.22),
+    new THREE.Vector3(sx * 0.165, SEAT - 0.03, -0.18),
+    new THREE.Vector3(sx * 0.15, SEAT + 0.08, -0.2),
+    new THREE.Vector3(sx * 0.122, SEAT + 0.15, -0.22), // Taille
+  ];
+  // Ballonrahmen: von der Taille aus oben weit gerundet
   const bal = [];
   const N = 40;
   for (let i = 0; i <= N; i++) {
     const t = i / N; // 0 links Taille → über oben → rechts Taille
-    const a = Math.PI * (1.15 - 1.3 * t) ;
+    const a = Math.PI * (1.25 - 1.5 * t);
     const x = Math.cos(a) * 0.19;
     const y = SEAT + 0.36 + Math.sin(a) * 0.2;
     bal.push(new THREE.Vector3(x, y, -0.25 - Math.sin(a) * 0.03));
   }
-  bal.unshift(new THREE.Vector3(-0.11, SEAT + 0.15, -0.22));
-  bal.push(new THREE.Vector3(0.11, SEAT + 0.15, -0.22));
-  const balCurve = new THREE.CatmullRomCurve3(bal);
-  g.add(new THREE.Mesh(new THREE.TubeGeometry(balCurve, 120, r, 8, false), wood));
+  const frame = new THREE.CatmullRomCurve3([...leg(-1), ...bal, ...leg(1).reverse()], false, 'centripetal');
+  g.add(new THREE.Mesh(new THREE.TubeGeometry(frame, 360, r, 10, false), wood));
   // Geschnitzte Mittelstrebe
   const mid = new THREE.CatmullRomCurve3([
     new THREE.Vector3(-0.155, SEAT + 0.26, -0.23), new THREE.Vector3(-0.07, SEAT + 0.24, -0.22),
