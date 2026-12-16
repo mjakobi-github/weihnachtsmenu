@@ -26,6 +26,7 @@ import { buildEnvelope, ENV, CARD } from './envelope.js';
 import { shaderTime, FinishShader } from './effects.js';
 import { SoundScape } from './audio.js';
 import { tween, wait, updateTweens, ease, clamp, damp, lerp } from './util.js';
+import { WALK, move as moveWalk, stepToward, pickFloor, findPath, prepareWalk } from './walk.js';
 
 // ============================================================================ Gast und Menü
 const params = new URLSearchParams(location.search);
@@ -57,7 +58,7 @@ const $ = (id) => document.getElementById(id);
 const ui = {
   loader: $('loader'), intro: $('intro'), introName: $('introName'), introKicker: $('introKicker'), introNote: $('introNote'), enter: $('enterBtn'), skip: $('skipBtn'),
   hint: $('hint'), controls: $('controls'), music: $('musicBtn'), sound: $('soundBtn'), fs: $('fsBtn'),
-  menu: $('menu'), menuCard: $('menuCard'), closeMenu: $('closeMenuBtn'),
+  menu: $('menu'), menuCard: $('menuCard'), closeMenu: $('closeMenuBtn'), walk: $('walkBtn'),
 };
 const show = (el, on = true) => el.classList.toggle('visible', on);
 
@@ -157,6 +158,10 @@ class App {
     this.cam = { pos: new THREE.Vector3(0, 1.62, DOOR.z + 3.4), yaw: 0, pitch: 0 };
     this.bob = 0;
     this.doorK = 0;
+    // Umhergehen: Blickrichtung, Ziel (Tippen) und gedrückte Tasten
+    this.roam = { tYaw: 0, tPitch: 0, target: null, path: [], walked: 0, lastStep: 0, speed: 0 };
+    this.keys = new Set();
+    this.walkBtnMode = '';
     this.timer = new THREE.Timer();
     this.frameTimes = [];
     this.quality = 2;
@@ -232,6 +237,15 @@ class App {
     this.envGlow.rotation.x = -Math.PI / 2;
     this.envGlow.position.copy(this.envTablePos).add(new THREE.Vector3(0, -0.004, 0));
     scene.add(this.envGlow);
+
+    // Zielmarke auf dem Boden beim Umhergehen
+    this.walkMarker = new THREE.Mesh(new THREE.RingGeometry(0.15, 0.19, 48), new THREE.MeshBasicMaterial({
+      color: 0xffc070, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false,
+    }));
+    this.walkMarker.rotation.x = -Math.PI / 2;
+    this.walkMarker.position.y = 0.014;
+    this.walkMarker.visible = false;
+    scene.add(this.walkMarker);
 
     // Nachbearbeitung
     const size = renderer.getDrawingBufferSize(new THREE.Vector2());
@@ -428,8 +442,10 @@ class App {
     if (!this.envRestPlaced) {
       this.scene.attach(env.root);
       env.root.visible = true;
-      env.root.position.set(TABLE.x - 0.29, TABLE.h + 0.004, TABLE.z + 0.36);
-      env.root.quaternion.setFromEuler(new THREE.Euler(-Math.PI / 2, 0, 0.35));
+      // freie Stelle links vorn: zwischen eigener Gabel, Besteck des Nachbarn und Tischkante,
+      // Lasche zeigt nach links (nicht unter das Glas des Nachbarn)
+      env.root.position.set(TABLE.x - 0.28, TABLE.h + 0.004, TABLE.z + 0.56);
+      env.root.quaternion.setFromEuler(new THREE.Euler(-Math.PI / 2, 0, 1.2));
       env.setFlap(0.96);
       this.envRestPlaced = true;
     }
@@ -522,6 +538,179 @@ class App {
     setTimeout(() => { if (this.state === 'table') setHint('Den Brief antippen, um ihn zu öffnen', 'zum Umsehen wischen'); }, 600);
   }
 
+  // ---------------------------------------------------------------- Umhergehen
+  async standUp() {
+    if (this.state !== 'table' && this.state !== 'cardOnTable') return;
+    this.seatState = this.state;
+    this.state = 'standing';
+    setHint('');
+    const glow0 = this.envGlow.material.opacity;
+    tween(0.6, (k) => (this.envGlow.material.opacity = glow0 * (1 - k)));
+    // bisheriges Umsehen in die Kamera übernehmen
+    this.cam.yaw += this.look.yaw;
+    this.cam.pitch += this.look.pitch;
+    this.look.yaw = this.look.tYaw = this.look.pitch = this.look.tPitch = 0;
+    const from = this.cam.pos.clone();
+    const to = new THREE.Vector3(TABLE.x + 0.05, WALK.eye, TABLE.z + 1.65);
+    const y0 = this.cam.yaw, p0 = this.cam.pitch;
+    const yaw1 = clamp(y0, -0.9, 0.9), pitch1 = -0.12;
+    sound.footstep();
+    prepareWalk();
+    await tween(1.2, (k) => {
+      this.cam.pos.lerpVectors(from, to, k);
+      this.cam.pos.y += Math.sin(k * Math.PI) * 0.04;
+      this.cam.yaw = lerp(y0, yaw1, k);
+      this.cam.pitch = lerp(p0, pitch1, k);
+    }, ease.inOutCubic);
+    sound.footstep();
+    Object.assign(this.roam, { tYaw: this.cam.yaw, tPitch: this.cam.pitch, target: null, speed: 0 });
+    this.state = 'roaming';
+    const coarse = window.matchMedia?.('(pointer: coarse)').matches;
+    if (coarse) setHint('Auf den Boden tippen, um hinzugehen', 'zum Umsehen wischen');
+    else setHint('Gehen mit W A S D oder den Pfeiltasten', 'Maus ziehen zum Umsehen · auf den Boden klicken zum Hingehen');
+    clearTimeout(this.roamHintTimer);
+    this.roamHintTimer = setTimeout(() => { if (this.state === 'roaming') setHint(''); }, 6500);
+  }
+
+  async returnToSeat() {
+    if (this.state !== 'roaming') return;
+    this.state = 'returning';
+    clearTimeout(this.roamHintTimer);
+    setHint('');
+    this.clearWalkTarget();
+    this.walkMarker.visible = false;
+    const seat = this.computeSeat();
+    const p = this.cam.pos;
+    // um Möbel herum zum Platz vor dem Gedeck, dort hinsetzen
+    const approach = { x: TABLE.x + 0.05, z: TABLE.z + 1.65 };
+    const pts = [p.clone()];
+    const near = Math.hypot(p.x - approach.x, p.z - approach.z) < 0.3;
+    if (!near) for (const w of findPath(p.x, p.z, approach.x, approach.z)) pts.push(new THREE.Vector3(w.x, WALK.eye, w.z));
+    pts.push(new THREE.Vector3(TABLE.x + 0.08, 1.42, seat.pos.z + 0.22), seat.pos.clone());
+    const path = new THREE.CatmullRomCurve3(pts, false, 'centripetal');
+    const dur = clamp(path.getLength() / 1.25, 1.4, 7);
+    const y0 = this.cam.yaw, p0 = this.cam.pitch;
+    const tangent = new THREE.Vector3();
+    let lastStep = 0, curYaw = y0;
+    await tween(dur, (k, raw) => {
+      path.getPointAt(k, this.cam.pos);
+      // in Gehrichtung schauen, am Ende auf die Sitz-Blickrichtung einschwenken
+      path.getTangentAt(Math.min(k + 0.02, 1), tangent);
+      const walkYaw = Math.atan2(-tangent.x, -tangent.z);
+      curYaw = curYaw + angleDiff(curYaw, walkYaw) * Math.min(1, raw * dur * 0.06 + 0.04);
+      const intro = ease.inOutCubic(clamp(k / 0.15, 0, 1));
+      const settle = ease.inOutCubic(clamp((k - 0.7) / 0.3, 0, 1));
+      const yawWalk = y0 + angleDiff(y0, curYaw) * intro;
+      this.cam.yaw = yawWalk + angleDiff(yawWalk, seat.yaw) * settle;
+      this.cam.pitch = lerp(lerp(p0, -0.1, intro), seat.pitch, settle);
+      const walking = 1 - settle;
+      this.bob = raw * dur * 1.8;
+      const step = Math.floor(this.bob);
+      if (step !== lastStep && walking > 0.3) { sound.footstep(); lastStep = step; }
+      this.bobAmp = walking;
+    }, ease.inOutSine);
+    this.bobAmp = 0;
+    this.cam.yaw = seat.yaw;
+    this.state = this.seatState || 'table';
+    if (this.state === 'table') {
+      tween(1.2, (k) => (this.envGlow.material.opacity = k * 0.22), ease.outCubic);
+      setHint('Den Brief antippen, um ihn zu öffnen', 'zum Umsehen wischen');
+    } else {
+      setHint('Die Karte antippen, um sie erneut zu lesen', 'zum Umsehen wischen');
+    }
+  }
+
+  setWalkTarget(x, z) {
+    const path = findPath(this.cam.pos.x, this.cam.pos.z, x, z);
+    if (!path.length) return;
+    const p = path[path.length - 1];
+    this.roam.path = path;
+    this.roam.target = p;
+    const m = this.walkMarker;
+    m.position.x = p.x; m.position.z = p.z;
+    m.visible = true;
+    m.material.opacity = 0.75;
+    m.scale.setScalar(0.6);
+  }
+
+  clearWalkTarget() {
+    this.roam.target = null;
+    this.roam.path = [];
+  }
+
+  // ein Frame Umhergehen: Tasten haben Vorrang vor dem angetippten Ziel
+  updateRoam(dt, t) {
+    const r = this.roam;
+    const turn = (this.keys.has('ArrowLeft') ? 1 : 0) - (this.keys.has('ArrowRight') ? 1 : 0);
+    r.tYaw += turn * 1.7 * dt;
+    this.cam.yaw = damp(this.cam.yaw, r.tYaw, 10, dt);
+    this.cam.pitch = damp(this.cam.pitch, r.tPitch, 10, dt);
+
+    const fwdKey = (this.keys.has('KeyW') || this.keys.has('ArrowUp') ? 1 : 0) - (this.keys.has('KeyS') || this.keys.has('ArrowDown') ? 1 : 0);
+    const strafeKey = (this.keys.has('KeyD') ? 1 : 0) - (this.keys.has('KeyA') ? 1 : 0);
+    const p = this.cam.pos;
+    const x0 = p.x, z0 = p.z;
+    let wantSpeed = 0;
+    if (fwdKey || strafeKey) {
+      this.clearWalkTarget();
+      const sy = Math.sin(this.cam.yaw), cy = Math.cos(this.cam.yaw);
+      let dx = -sy * fwdKey + cy * strafeKey, dz = -cy * fwdKey - sy * strafeKey;
+      const len = Math.hypot(dx, dz);
+      dx /= len; dz /= len;
+      r.speed = damp(r.speed, WALK.speed, 8, dt);
+      const q = moveWalk(p.x, p.z, dx * r.speed * dt, dz * r.speed * dt);
+      p.x = q.x; p.z = q.z;
+      wantSpeed = 1;
+    } else if (r.target) {
+      const wp = r.path[0];
+      const last = r.path.length === 1;
+      // Restweg bis zum Ziel für das Abbremsen
+      let rest = Math.hypot(wp.x - p.x, wp.z - p.z);
+      for (let i = 1; i < r.path.length; i++) rest += Math.hypot(r.path[i].x - r.path[i - 1].x, r.path[i].z - r.path[i - 1].z);
+      // sanft anlaufen und vor dem Ziel abbremsen
+      r.speed = Math.min(damp(r.speed, WALK.speed, 4, dt), WALK.speed * clamp(rest / 0.7, 0.18, 1));
+      const s = stepToward(p.x, p.z, wp.x, wp.z, r.speed * dt);
+      p.x = s.x; p.z = s.z;
+      // Zwischenpunkte etwas früher abhaken, damit die Ecken weich werden
+      const reached = s.done || (!last && Math.hypot(wp.x - p.x, wp.z - p.z) < 0.22);
+      if (reached) r.path.shift();
+      if (!r.path.length) this.clearWalkTarget();
+      else wantSpeed = 1;
+    } else {
+      r.speed = 0;
+    }
+    p.y = WALK.eye;
+
+    // Schritte und Kopfwippen nach zurückgelegtem Weg
+    const moved = Math.hypot(p.x - x0, p.z - z0);
+    r.walked += moved;
+    this.bob = r.walked / 0.62;
+    const step = Math.floor(this.bob);
+    if (step !== r.lastStep && moved > 0) { sound.footstep(); r.lastStep = step; }
+    this.bobAmp = damp(this.bobAmp || 0, wantSpeed && moved > 1e-4 ? 0.8 : 0, 6, dt);
+
+    // Zielmarke: pulsiert, verblasst nach dem Ankommen
+    const m = this.walkMarker;
+    if (m.visible) {
+      if (r.target) {
+        m.scale.setScalar(damp(m.scale.x, 1 + Math.sin(t * 5) * 0.06, 10, dt));
+      } else {
+        m.material.opacity = damp(m.material.opacity, 0, 5, dt);
+        m.scale.setScalar(m.scale.x + dt * 0.6);
+        if (m.material.opacity < 0.01) m.visible = false;
+      }
+    }
+  }
+
+  // Knopf oben links: „aufstehen“ am Platz, „zurück zum Platz“ beim Umhergehen
+  syncWalkButton() {
+    const mode = this.state === 'table' || this.state === 'cardOnTable' ? 'stand' : this.state === 'roaming' ? 'seat' : '';
+    if (mode === this.walkBtnMode) return;
+    this.walkBtnMode = mode;
+    if (mode) ui.walk.textContent = mode === 'stand' ? 'Aufstehen' : 'Zurück zum Platz';
+    show(ui.walk, !!mode);
+  }
+
   // ---------------------------------------------------------------- Eingabe
   setupInput() {
     const el = this.renderer.domElement;
@@ -536,10 +725,13 @@ class App {
       const dx = e.clientX - ptr.x, dy = e.clientY - ptr.y;
       ptr.x = e.clientX; ptr.y = e.clientY;
       ptr.moved += Math.abs(dx) + Math.abs(dy);
+      const k = 2.2 / Math.max(window.innerHeight, window.innerWidth);
       if (this.state === 'table' || this.state === 'cardOnTable') {
-        const k = 2.2 / Math.max(window.innerHeight, window.innerWidth);
         this.look.tYaw = clamp(this.look.tYaw + dx * k * 1.4, -1.2, 1.2);
         this.look.tPitch = clamp(this.look.tPitch + dy * k, -0.35, 0.55);
+      } else if (this.state === 'roaming') {
+        this.roam.tYaw += dx * k * 1.6;
+        this.roam.tPitch = clamp(this.roam.tPitch + dy * k * 1.2, -1.1, 0.8);
       }
     });
     const end = (e) => {
@@ -551,6 +743,22 @@ class App {
     el.addEventListener('pointerup', end);
     el.addEventListener('pointercancel', (e) => { if (e.pointerId === ptr.id) ptr.id = null; });
     this.raycaster = new THREE.Raycaster();
+
+    // Tastatur (PC): WASD/Pfeiltasten; am Platz steht man damit auch auf
+    const MOVE_KEYS = ['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'];
+    window.addEventListener('keydown', (e) => {
+      if (!MOVE_KEYS.includes(e.code) || e.metaKey || e.ctrlKey || e.altKey) return;
+      if (e.target instanceof HTMLElement && e.target.closest('input, textarea, select, .menu-screen')) return;
+      if (this.state === 'table' || this.state === 'cardOnTable') {
+        if (e.code === 'ArrowLeft' || e.code === 'ArrowRight') return; // am Platz nur umsehen per Maus
+        this.standUp();
+      }
+      if (this.state !== 'roaming' && this.state !== 'standing') return;
+      e.preventDefault();
+      this.keys.add(e.code);
+    });
+    window.addEventListener('keyup', (e) => this.keys.delete(e.code));
+    window.addEventListener('blur', () => this.keys.clear());
   }
 
   tap(x, y) {
@@ -565,6 +773,13 @@ class App {
       const hits = this.raycaster.intersectObject(this.envelope.card, true);
       const near = this.screenDistanceTo(this.envelope.card.position, x, y) < Math.min(window.innerWidth, window.innerHeight) * 0.15;
       if (hits.length || near) this.reopenCard();
+    } else if (this.state === 'roaming') {
+      // Brief oder Karte angetippt → zurück an den Platz
+      const letter = this.seatState === 'cardOnTable' ? this.envelope.card : this.envelope.root;
+      if (this.raycaster.intersectObject(letter, true).length) { this.returnToSeat(); return; }
+      // sonst: angetippten Boden (oder Fuß des angetippten Möbels) ansteuern
+      const hit = pickFloor(this.raycaster.ray.origin, this.raycaster.ray.direction);
+      if (hit) this.setWalkTarget(hit.x, hit.z);
     }
   }
 
@@ -629,6 +844,10 @@ class App {
       }
       this.closeMenu();
     });
+    ui.walk.addEventListener('click', () => {
+      if (this.state === 'roaming') this.returnToSeat();
+      else this.standUp();
+    });
     ui.sound.addEventListener('click', () => {
       sound.unlock();
       const on = ui.sound.getAttribute('aria-pressed') !== 'true';
@@ -670,7 +889,10 @@ class App {
       this.cam.pos.copy(this.base.pos);
       this.cam.yaw = this.base.yaw;
       this.cam.pitch = this.base.pitch + Math.sin(t * 0.5) * 0.004;
+    } else if (this.state === 'roaming') {
+      this.updateRoam(dt, t);
     }
+    this.syncWalkButton();
     this.applyCamera();
     if (import.meta.env.DEV && this.debugCam) {
       this.camera.position.fromArray(this.debugCam.pos);
@@ -746,6 +968,11 @@ class App {
       this.qualityLocked = true;
     }
   }
+}
+
+// kürzeste Winkeldifferenz von a nach b
+function angleDiff(a, b) {
+  return Math.atan2(Math.sin(b - a), Math.cos(b - a));
 }
 
 function openHtmlMenu(closeLabel = 'Zurück an den Tisch') {

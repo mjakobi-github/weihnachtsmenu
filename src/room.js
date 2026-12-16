@@ -994,9 +994,20 @@ function buildTable({ woodMat, brassMat, goldMat, candleMat, glowTex }) {
   const ivory = new THREE.MeshStandardMaterial({ color: 0xe8dfc8, roughness: 0.35 });
   // Glas: Innen- und Außenseite getrennt zeichnen, damit sich nichts flackernd überlagert
   // Glas hat kaum Eigenfarbe: fast nur Spiegelungen und Glanzlichter
-  const glassProps = { color: 0x0c0c0c, roughness: 0.04, metalness: 0, transparent: true, depthWrite: false, envMapIntensity: 1.4 };
-  const glassBack = new THREE.MeshStandardMaterial({ ...glassProps, opacity: 0.18, side: THREE.BackSide });
-  const glassFront = new THREE.MeshStandardMaterial({ ...glassProps, opacity: 0.28, side: THREE.FrontSide });
+  // Fresnel: an den Rändern (streifender Blick) wird Glas dichter und heller – so liest man die Form
+  const glassProps = { color: 0x1a1a1e, roughness: 0.04, metalness: 0, transparent: true, depthWrite: false, envMapIntensity: 1.6 };
+  const withFresnel = (mat, edge, tint) => {
+    mat.onBeforeCompile = (sh) => {
+      sh.fragmentShader = sh.fragmentShader.replace('#include <opaque_fragment>', `#include <opaque_fragment>
+        float fres = pow(1.0 - abs(dot(normalize(normal), normalize(vViewPosition))), 2.2);
+        gl_FragColor.a = clamp(gl_FragColor.a + fres * ${edge.toFixed(2)}, 0.0, 0.95);
+        gl_FragColor.rgb += fres * vec3(${tint});`);
+    };
+    mat.customProgramCacheKey = () => 'glass' + edge;
+    return mat;
+  };
+  const glassBack = withFresnel(new THREE.MeshStandardMaterial({ ...glassProps, opacity: 0.2, side: THREE.BackSide }), 0.35, '0.05, 0.045, 0.04');
+  const glassFront = withFresnel(new THREE.MeshStandardMaterial({ ...glassProps, opacity: 0.3, side: THREE.FrontSide }), 0.6, '0.16, 0.14, 0.12');
   const glassGeo = new THREE.LatheGeometry([
     [0.0, 0.0012], [0.03, 0.0012], [0.035, 0.0], [0.036, 0.003], [0.03, 0.005], [0.008, 0.009], [0.0045, 0.014], [0.0038, 0.07], [0.0045, 0.085],
     [0.008, 0.095], [0.022, 0.104], [0.032, 0.118], [0.037, 0.14], [0.037, 0.165], [0.033, 0.2],

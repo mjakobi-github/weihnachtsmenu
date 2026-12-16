@@ -76,7 +76,12 @@ export function spoonGeometries(scale = 1) {
   const right = handleRight(H);
   right.push([0.0075 / 2, H + 0.004]);
   const shape = outlineFromRight(right);
-  const handle = extrudeFlat(shape, 0.0022, (s) => 0.005 * (1 - smooth(0, 0.06, s)) + 0.008 * smooth(0.09, 0.128, s));
+  // Seitenprofil: Griffende leicht angehoben, dann ein gleichmäßiger Bogen,
+  // der immer steiler zur Laffe hin ansteigt (kein Knick am Hals)
+  const handle = extrudeFlat(shape, 0.0022, (s) => {
+    const t = Math.min(1, Math.max(0, (s - 0.018) / (H + 0.004 - 0.018)));
+    return 0.0035 * (1 - smooth(0, 0.04, s)) + 0.0082 * t * t;
+  });
   // Laffe: halbe Ellipsoid-Schale, Öffnung nach oben
   const bowl = new THREE.SphereGeometry(1, 28, 10, 0, Math.PI * 2, Math.PI / 2, Math.PI / 2);
   bowl.scale(0.021, 0.0085, 0.036);

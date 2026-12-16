@@ -7,6 +7,10 @@ a crackling fire and a decorated tree, walks to the table, breaks the wax seal o
 dinner menu. Room, textures and sounds are generated entirely in the browser – there are no image or audio
 files.
 
+At the table, **Aufstehen** (stand up) lets the guest walk around the room: tap the floor to walk there
+(phone) or use WASD / arrow keys (computer); swipe or drag to look around. Tapping the letter or
+**Zurück zum Platz** leads back to the seat.
+
 **Try it:** https://mjakobi-github.github.io/weihnachtsmenu/
 **Create your own menu:** https://mjakobi-github.github.io/weihnachtsmenu/editor.html
 

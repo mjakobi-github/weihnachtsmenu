@@ -7,6 +7,10 @@ viktorianischen Salon mit Kaminfeuer und geschmücktem Baum zum Tisch, bricht da
 und liest das Menü. Raum, Texturen und Klänge werden komplett im Browser erzeugt – es gibt keine Bild-
 oder Audiodateien.
 
+Am Tisch kann man über **Aufstehen** frei durch den Raum gehen: auf den Boden tippen, um hinzugehen
+(Telefon), oder WASD bzw. die Pfeiltasten (Computer); Wischen oder Ziehen zum Umsehen. Ein Tipp auf den
+Brief oder **Zurück zum Platz** führt wieder an den Platz.
+
 **Ausprobieren:** https://mjakobi-github.github.io/weihnachtsmenu/
 **Eigenes Menü erstellen:** https://mjakobi-github.github.io/weihnachtsmenu/editor.html
 
