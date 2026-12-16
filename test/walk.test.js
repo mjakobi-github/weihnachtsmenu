@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { WALK, OBSTACLES, resolve, isFree, move, stepToward, pickFloor, findPath, clearLine } from '../src/walk.js';
+import { WALK, STAND, OBSTACLES, resolve, isFree, move, stepToward, pickFloor, findPath, clearLine } from '../src/walk.js';
 
 const near = (a, b, eps = 1e-6) => Math.abs(a - b) < eps;
 
@@ -49,7 +49,7 @@ test('Hingehen erreicht ein freies Ziel', () => {
 });
 
 test('Hingehen gleitet um den Tisch und bleibt nicht ewig hängen', () => {
-  let s = { x: 0.3, z: 2.5, done: false };
+  let s = { ...STAND, done: false };
   let i = 0;
   for (; i < 2000 && !s.done; i++) s = stepToward(s.x, s.z, -0.2, -1.0, WALK.speed / 60);
   assert.ok(s.done, 'muss enden');
@@ -57,7 +57,7 @@ test('Hingehen gleitet um den Tisch und bleibt nicht ewig hängen', () => {
 });
 
 test('Startpunkt nach dem Aufstehen ist frei', () => {
-  assert.ok(isFree(0, 2.5));
+  assert.ok(isFree(STAND.x, STAND.z));
   assert.ok(OBSTACLES.length > 0);
 });
 
@@ -93,7 +93,7 @@ test('Weg führt um Stuhl und Tisch herum zum Kamin', () => {
 });
 
 test('Weg von hinter dem Tisch zurück vor den Tisch', () => {
-  const path = findPath(0, -0.8, 0, 2.4);
+  const path = findPath(0, -0.8, STAND.x, STAND.z);
   assert.ok(path.length >= 2);
   let a = { x: 0, z: -0.8 };
   for (const p of path) { assert.ok(clearLine(a, p)); a = p; }

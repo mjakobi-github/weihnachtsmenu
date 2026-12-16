@@ -27,7 +27,7 @@ import { shaderTime, FinishShader } from './effects.js';
 import { SoundScape } from './audio.js';
 import { tween, wait, updateTweens, ease, clamp, damp, lerp } from './util.js';
 import { TIERS, QualityGovernor, FramePacer, guessTier, forcedTier, bloomSize } from './quality.js';
-import { WALK, move as moveWalk, stepToward, pickFloor, findPath, prepareWalk } from './walk.js';
+import { WALK, STAND, move as moveWalk, stepToward, pickFloor, findPath, prepareWalk } from './walk.js';
 
 // ============================================================================ Gast und Menü
 const params = new URLSearchParams(location.search);
@@ -609,7 +609,7 @@ class App {
     this.cam.pitch += this.look.pitch;
     this.look.yaw = this.look.tYaw = this.look.pitch = this.look.tPitch = 0;
     const from = this.cam.pos.clone();
-    const to = new THREE.Vector3(TABLE.x + 0.05, WALK.eye, TABLE.z + 1.65);
+    const to = new THREE.Vector3(STAND.x, WALK.eye, STAND.z);
     const y0 = this.cam.yaw, p0 = this.cam.pitch;
     const yaw1 = clamp(y0, -0.9, 0.9), pitch1 = -0.12;
     sound.footstep();
@@ -639,12 +639,12 @@ class App {
     this.walkMarker.visible = false;
     const seat = this.computeSeat();
     const p = this.cam.pos;
-    // um Möbel herum zum Platz vor dem Gedeck, dort hinsetzen
-    const approach = { x: TABLE.x + 0.05, z: TABLE.z + 1.65 };
+    // um Möbel herum neben den eigenen Stuhl, dort hinsetzen
+    const approach = STAND;
     const pts = [p.clone()];
     const near = Math.hypot(p.x - approach.x, p.z - approach.z) < 0.3;
     if (!near) for (const w of findPath(p.x, p.z, approach.x, approach.z)) pts.push(new THREE.Vector3(w.x, WALK.eye, w.z));
-    pts.push(new THREE.Vector3(TABLE.x + 0.08, 1.42, seat.pos.z + 0.22), seat.pos.clone());
+    pts.push(new THREE.Vector3(TABLE.x + 0.3, 1.42, seat.pos.z + 0.12), seat.pos.clone());
     const path = new THREE.CatmullRomCurve3(pts, false, 'centripetal');
     const dur = clamp(path.getLength() / 1.25, 1.4, 7);
     const y0 = this.cam.yaw, p0 = this.cam.pitch;

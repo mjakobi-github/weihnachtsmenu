@@ -564,6 +564,11 @@ export function buildRoom(ctx) {
     c.rotation.y = sx > 0 ? -Math.PI / 2 : Math.PI / 2;
     scene.add(c);
   }
+  // Stuhl des Gastes vor dem Gedeck, Sitzfläche zum Tisch
+  const guestChair = balloonChair(woodMat, velvetMat, brassMat);
+  guestChair.position.set(TABLE.x, 0, TABLE.z + 1.25);
+  guestChair.rotation.y = Math.PI;
+  scene.add(guestChair);
 
   // --------------------------------------------------------------- Lichterketten (Sims, Fenster, Decke)
   const lightPts = [];
