@@ -33,7 +33,7 @@ export function doorWreath({ greenery, velvetMat, goldMat, radius = 0.19 }) {
     const a = (i / 48) * Math.PI * 2;
     ring.push(new THREE.Vector3(Math.cos(a) * radius, Math.sin(a) * radius, 0.035));
   }
-  g.add(greenery(ring, { count: 520, radius: 0.075, seed: 41, scale: 0.75 }));
+  g.add(greenery(ring, { count: 520, radius: 0.075, seed: 41, scale: 0.75, forward: true }));
   // kleine Goldkugeln zwischen dem Grün
   const rnd = mulberry32(19);
   for (let k = 0; k < 9; k++) {

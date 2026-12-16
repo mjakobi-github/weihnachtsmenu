@@ -14,6 +14,7 @@ import { buildSideTableDecor } from './sidetable.js';
 import { buildSideboard, SIDEBOARD } from './sideboard.js';
 import { buildPiano } from './piano.js';
 import { doorWreath, mistletoe } from './doordecor.js';
+import { nightBackdrop, moonLight, moonHit } from './outside.js';
 
 export const ROOM = { w: 8, d: 10, h: 3.2 };
 export const DOOR = { x: 0, z: 5, w: 1.1, h: 2.3, transomTop: 2.72 };
@@ -517,19 +518,15 @@ export function buildRoom(ctx) {
   eastWindow(WIN2);
   const winCenterZ = (WIN.z0 + WIN.z1) / 2, winCenterY = (WIN.y0 + WIN.y1) / 2;
   const winH = WIN.y1 - WIN.y0;
-  // Nachtlandschaft draußen
-  // 16 m breit, damit auch schräge Blicke durch beide Fenster nicht am Rand vorbeigehen; das quadratische Bild (9 m)
-  // setzt sich zu den Seiten gespiegelt fort. Zur Rückwand hin endet die Fläche, bevor der gespiegelte Mond käme:
-  // durchs zweite Fenster sieht man nur Himmel, Hügel und Tannen
-  const nightW = 16;
-  const nightGeo = new THREE.PlaneGeometry(nightW, 9);
-  const nuv = nightGeo.attributes.uv;
-  for (let i = 0; i < nuv.count; i++) nuv.setX(i, (nuv.getX(i) - 0.5) * (nightW / 9) + 0.5);
-  const nightTex = T.toTexture(T.nightCanvas());
-  nightTex.wrapS = THREE.MirroredRepeatWrapping;
-  const night = new THREE.Mesh(nightGeo, new THREE.MeshBasicMaterial({ map: nightTex, fog: false }));
-  night.rotation.y = -Math.PI / 2;
-  night.position.set(ROOM.w / 2 + 4.5, winCenterY + 0.8, winCenterZ);
+  // Nachtlandschaft draußen: in Draufsicht ein U, dessen Enden bis an die Wandflucht zurückbiegen, damit auch
+  // ganz schräge Blicke vom Fensterrand aus auf Himmel treffen. Das gerade Stück reicht weit über die
+  // Rückwand hinaus, damit der Schlitten seine ganze Bahn davor fliegt. Das quadratische Bild (9 m) zeigt
+  // den Mond nur einmal; zu den Seiten setzt es sich in mondfreien Streifen gespiegelt fort.
+  const NIGHT = { size: 9, x: ROOM.w / 2 + 4.5, cy: winCenterY + 0.8, z0: winCenterZ - 8, z1: 12 };
+  const night = nightBackdrop({
+    map: T.toTexture(T.nightCanvas()), x: NIGHT.x, wallX: ROOM.w / 2 - 0.1, z0: NIGHT.z0, z1: NIGHT.z1,
+    centerZ: winCenterZ, cy: NIGHT.cy, size: NIGHT.size, moonU: T.NIGHT_MOON.u,
+  });
   scene.add(night);
   // Echte Tannen vor dem Fenster (verschieben sich beim Umsehen gegen den Hintergrund).
   // Sie rahmen den Ausblick seitlich ein; über der Mitte bleibt der Himmel frei. Die Tanne zwischen
@@ -563,8 +560,8 @@ export function buildRoom(ctx) {
   sparks.visible = false;
   for (const o of [sleigh, sparks]) { o.userData.noShadow = true; o.userData.noContact = true; scene.add(o); }
   const SKY_X = ROOM.w / 2 + 4.25; // knapp vor dem Nachtbild
-  // Über die ganze Breite des Nachtbilds bis hinter seinen rechten Rand: endet nie mitten im Blickfeld
-  const SKY_END = winCenterZ + nightW / 2 + sleighW / 2 + 0.2;
+  // Bis weit hinter das zweite Fenster; auf den letzten Metern verliert sich das Gespann im Dunst
+  const SKY_END = NIGHT.z1 - sleighW / 2 - 0.3, SKY_FADE = 2.5;
   const flight = { on: false, z: 0, z0: 0, y0: 0, slope: 0, speed: 0, emit: 0, next: 0, alive: 0 };
   const sparkRnd = mulberry32(7);
   updaters.push((dt, t) => {
@@ -575,7 +572,7 @@ export function buildRoom(ctx) {
     }
     if (flight.on) {
       flight.age += dt;
-      sleigh.material.opacity = Math.min(1, flight.age / 2.5);
+      sleigh.material.opacity = Math.min(1, flight.age / 2.5, (SKY_END - flight.z) / SKY_FADE);
       const y = Math.min(flight.y0 + flight.slope * (flight.z - flight.z0), 5.6);
       sleigh.position.set(SKY_X, y + Math.sin(t * 1.4) * 0.04, flight.z);
       sleigh.rotation.x = Math.sin(t * 1.4 + 0.8) * 0.03;
@@ -633,28 +630,37 @@ export function buildRoom(ctx) {
     pixelRatio,
   });
   scene.add(snow);
-  // Mondlicht: das Fensterbild fällt kühl und weich auf den Boden (nur eine Fläche, kein echtes Licht).
-  // Die Richtung kommt vom Mond im Nachthimmel durch die Fenstermitte.
+  // Mondlicht: das Fensterbild fällt kühl und weich in den Raum (nur Flächen, kein echtes Licht). Die Richtung
+  // kommt vom Mond im Nachthimmel. Durchs erste Fenster landet es auf dem Boden, durchs zweite fällt es
+  // schräg nach hinten, auf den Boden und an die Südwand (dort teils hinter dem Klavier, das ihm im Weg steht).
   {
-    // Das 9 m breite Himmelsbild liegt mittig auf der Fläche: u = 0.5 ist ihre Mitte
-    const moon = new THREE.Vector3((T.NIGHT_MOON.u - 0.5) * 9, (T.NIGHT_MOON.v - 0.5) * 9, 0).applyEuler(night.rotation).add(night.position);
-    const ray = new THREE.Vector3(ROOM.w / 2 + 0.16, winCenterY, winCenterZ).sub(moon);
-    const dirX = ray.x / -ray.y, dirZ = ray.z / -ray.y; // Versatz pro Meter Fallhöhe
-    const onFloor = (y, z) => [ROOM.w / 2 + 0.16 + dirX * y, z + dirZ * y];
-    const corners = [[WIN.y0, WIN.z0], [WIN.y0, WIN.z1], [WIN.y1, WIN.z1], [WIN.y1, WIN.z0]].map(([y, z]) => onFloor(y, z));
-    const MOON_Y = 0.009;
-    const geo = new THREE.BufferGeometry();
-    geo.setAttribute('position', new THREE.Float32BufferAttribute(corners.flatMap(([x, z]) => [x, MOON_Y, z]), 3));
-    geo.setAttribute('uv', new THREE.Float32BufferAttribute([0, 0, 1, 0, 1, 1, 0, 1], 2));
-    geo.setIndex([0, 2, 1, 0, 3, 2]);
-    const moonPatch = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({
-      map: T.toTexture(T.moonPatchCanvas(), { aniso: false }), color: new THREE.Color(0.07, 0.1, 0.16),
-      transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
-      polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2,
-    }));
-    moonPatch.renderOrder = 1;
-    moonPatch.userData.noShadow = moonPatch.userData.noContact = moonPatch.userData.noCast = true;
-    scene.add(moonPatch);
+    const moon = new THREE.Vector3(NIGHT.x, NIGHT.cy + (T.NIGHT_MOON.v - 0.5) * NIGHT.size, winCenterZ + (T.NIGHT_MOON.u - 0.5) * NIGHT.size);
+    const glassX = ROOM.w / 2 + 0.16;
+    const map = T.toTexture(T.moonPatchCanvas(), { aniso: false });
+    const color = new THREE.Color(0.07, 0.1, 0.16);
+    const corners = (W) => [[W.y0, W.z0], [W.y0, W.z1], [W.y1, W.z1], [W.y1, W.z0]];
+    // Rechteck in der Ebene (axis, v), das die Projektion der Fensterecken umschließt; clamp begrenzt es auf die Fläche
+    const cover = (W, axis, v, clamp) => {
+      const hits = corners(W).map(([y, z]) => moonHit(moon, glassX, y, z, axis, v));
+      const ax = axis === 'y' ? [0, 2] : [0, 1];
+      const lo = ax.map((k) => Math.min(...hits.map((h) => h[k])) - 0.05);
+      const hi = ax.map((k) => Math.max(...hits.map((h) => h[k])) + 0.05);
+      const [l0, l1, h0, h1] = clamp(lo[0], lo[1], hi[0], hi[1]);
+      if (l0 >= h0 || l1 >= h1) return null;
+      const g = new THREE.PlaneGeometry(h0 - l0, h1 - l1);
+      if (axis === 'y') g.rotateX(-Math.PI / 2).translate((l0 + h0) / 2, v, (l1 + h1) / 2);
+      else g.rotateY(Math.PI).translate((l0 + h0) / 2, (l1 + h1) / 2, v);
+      return g;
+    };
+    const xIn = (x) => Math.min(Math.max(x, -ROOM.w / 2), ROOM.w / 2);
+    const floorY = 0.009, southZ = ROOM.d / 2;
+    const floor = (W) => cover(W, 'y', floorY, (x0, z0, x1, z1) => [xIn(x0), Math.max(z0, -ROOM.d / 2), xIn(x1), Math.min(z1, southZ)]);
+    // Südwand: unter der Stuhlleiste vor der Vertäfelung, darüber dicht an der Wand
+    const south = (W, zOff, yA, yB) => cover(W, 'z', southZ - zOff, (x0, y0, x1, y1) => [xIn(x0), Math.max(y0, yA), xIn(x1), Math.min(y1, yB)]);
+    for (const W of [WIN, WIN2]) {
+      const surfaces = [floor(W), south(W, 0.052, 0, 1.0), south(W, 0.004, 1.0, ROOM.h)].filter(Boolean);
+      scene.add(moonLight({ map, moon, glassX, W, color, surfaces }));
+    }
   }
   // Silhouetten-Porträts
   const silMat = (v) => new THREE.MeshStandardMaterial({ map: T.toTexture(T.silhouetteCanvas(v)), roughness: 0.6 });
@@ -740,7 +746,7 @@ export function buildRoom(ctx) {
   // Tannenkranz an einem Samtband auf der Raumseite des Türblatts
   const wreath = doorWreath({ greenery, velvetMat: ribbonMat, goldMat });
   wreath.rotation.y = Math.PI;
-  wreath.position.set(0, 1.74, -0.045);
+  wreath.position.set(0, 1.74, -0.05);
   door.leaf.add(wreath);
   const wreathBand = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.4, 0.003), ribbonMat);
   wreathBand.position.set(0, 2.11, -0.028);
@@ -885,7 +891,8 @@ export function candlestick(brassMat, candleMat, height = 0.24, candleH = 0.16, 
 }
 
 // Tannengrün aus vielen kleinen Kegeln entlang einer Kurve
-export function greenery(points, { count = 300, radius = 0.08, seed = 1, berries = true, scale = 1 } = {}) {
+// forward: Zweige wachsen nur nach +z (für Grün, das flach auf einer Fläche aufliegt)
+export function greenery(points, { count = 300, radius = 0.08, seed = 1, berries = true, scale = 1, forward = false } = {}) {
   const rnd = mulberry32(seed * 101 + 7);
   const geo = sprigGeometry(0.15 * scale, 0.08 * scale);
   const mesh = new THREE.InstancedMesh(geo, sprigMaterial(), count);
@@ -898,7 +905,9 @@ export function greenery(points, { count = 300, radius = 0.08, seed = 1, berries
     const i0 = Math.floor(t), f = t - i0;
     const a = points[i0], b = points[Math.min(i0 + 1, points.length - 1)];
     p.lerpVectors(a, b, f);
-    const dir = new THREE.Vector3(rnd() - 0.5, rnd() - 0.4, rnd() - 0.5).normalize();
+    const dir = new THREE.Vector3(rnd() - 0.5, rnd() - 0.4, rnd() - 0.5);
+    if (forward) dir.z = Math.abs(dir.z) * 0.7;
+    dir.normalize();
     p.addScaledVector(dir, radius * 0.4 * rnd());
     orientSprig(q, dir, (rnd() - 0.5) * 1.2);
     const sc = 0.7 + rnd() * 0.6;
