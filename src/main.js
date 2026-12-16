@@ -616,7 +616,7 @@ class App {
       this.skipped = true;
       show(ui.intro, false);
       this.state = 'menu-direct';
-      openHtmlMenu();
+      openHtmlMenu('Zurück');
       show(ui.controls, true);
     });
     ui.closeMenu.addEventListener('click', () => {
@@ -748,7 +748,8 @@ class App {
   }
 }
 
-function openHtmlMenu() {
+function openHtmlMenu(closeLabel = 'Zurück an den Tisch') {
+  ui.closeMenu.textContent = closeLabel;
   ui.menu.scrollTop = 0;
   ui.menu.setAttribute('aria-hidden', 'false');
   show(ui.menu, true);
