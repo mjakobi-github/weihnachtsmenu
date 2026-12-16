@@ -243,8 +243,8 @@ function glassMat(opacity, edge, tint, extra = {}) {
 function etchedCanvas() {
   const W = 512, H = 256;
   const c = T.canvas(W, H), ctx = c.getContext('2d');
-  ctx.fillStyle = '#f3dfb8'; ctx.fillRect(0, 0, W, H);
-  ctx.strokeStyle = '#fff4dc'; ctx.fillStyle = '#fff4dc'; ctx.lineWidth = 3;
+  ctx.fillStyle = '#d6ab78'; ctx.fillRect(0, 0, W, H);
+  ctx.strokeStyle = '#fff2d8'; ctx.fillStyle = '#fff2d8'; ctx.lineWidth = 3;
   // Klar geätzte (hellere) Ranken: Wellenlinie + Blätter, 6 Wiederholungen
   const rep = 6;
   for (let k = 0; k < rep; k++) {
@@ -363,10 +363,18 @@ function oilLamp({ brassMat, glowTex }) {
     }
   }
   shadeGeo.computeVertexNormals();
+  // Helligkeit über die Höhe: auf Flammenhöhe am hellsten, zum Fuß und zum Wellenrand hin satter und dunkler
+  const shadeCol = new Float32Array(sp.count * 3);
+  for (let i = 0; i < sp.count; i++) {
+    const y = sp.getY(i);
+    const k = 0.5 + 0.5 * Math.exp(-(((y - 0.335) / 0.045) ** 2));
+    shadeCol.set([k, k * (0.82 + 0.18 * k), k * (0.6 + 0.4 * k)], i * 3);
+  }
+  shadeGeo.setAttribute('color', new THREE.BufferAttribute(shadeCol, 3));
   const etch = T.toTexture(etchedCanvas());
   // Selbstleuchtend statt beleuchtet: das Punktlicht sitzt im Kolben und würde ihn sonst überstrahlen
-  const shadeBase = new THREE.Color(1.45, 0.98, 0.55);
-  const shadeMat = new THREE.MeshBasicMaterial({ color: shadeBase.clone(), map: etch, transparent: true, opacity: 0.94, side: THREE.DoubleSide, depthWrite: false });
+  const shadeBase = new THREE.Color(1.5, 0.92, 0.48);
+  const shadeMat = new THREE.MeshBasicMaterial({ color: shadeBase.clone(), map: etch, vertexColors: true, transparent: true, opacity: 0.94, side: THREE.DoubleSide, depthWrite: false });
   shadeMat.userData.base = shadeBase;
   const shade = new THREE.Mesh(shadeGeo, shadeMat);
   shade.renderOrder = 3;

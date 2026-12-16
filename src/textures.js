@@ -486,6 +486,32 @@ export function envelopeAddressCanvas(name) {
 }
 
 // ============================================================================ Umschlag: Futter
+// Tischkarte vor dem Gedeck: Büttenpapier mit Goldlinie, Name in Schreibschrift
+export function placeCardCanvas(name) {
+  const W = 512, H = 284;
+  const c = paperCanvas(W, H, { color: '#efe4cb', seed: 31, edge: 0.12 });
+  const ctx = c.getContext('2d');
+  const gold = '#8a6a2c';
+  ctx.strokeStyle = gold;
+  ctx.lineWidth = 3;
+  ctx.strokeRect(18, 18, W - 36, H - 36);
+  ctx.lineWidth = 1;
+  ctx.strokeRect(27, 27, W - 54, H - 54);
+  cornerFlourish(ctx, 32, 32, 34, 1, 1, gold, 1.6);
+  cornerFlourish(ctx, W - 32, 32, 34, -1, 1, gold, 1.6);
+  cornerFlourish(ctx, 32, H - 32, 34, 1, -1, gold, 1.6);
+  cornerFlourish(ctx, W - 32, H - 32, 34, -1, -1, gold, 1.6);
+  const text = name || 'Willkommen';
+  let size = 96;
+  ctx.font = `${size}px ${FONTS.script}`;
+  while (size > 40 && ctx.measureText(text).width > W - 120) ctx.font = `${(size -= 4)}px ${FONTS.script}`;
+  ctx.fillStyle = '#3a2314';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(text, W / 2, H / 2 + 6);
+  return c;
+}
+
 export function liningCanvas() {
   const S = 256;
   const c = canvas(S, S);
@@ -647,54 +673,186 @@ export function rugCanvas() {
 }
 
 // ============================================================================ Ölgemälde über dem Kamin
-export function paintingCanvas() {
+export function paintingCanvas(variant = 0) {
+  // Winterabend in Öl: Dämmerhimmel, verschneite Hügel, Tannen, ein Haus mit erleuchteten Fenstern.
+  // variant 1 spiegelt die Anordnung und legt einen zugefrorenen Weiher in den Vordergrund.
   const W = 640, H = 460;
   const c = canvas(W, H);
   const ctx = c.getContext('2d');
-  const sky = ctx.createLinearGradient(0, 0, 0, H * 0.65);
-  sky.addColorStop(0, '#1d2433');
-  sky.addColorStop(0.6, '#4a4a55');
-  sky.addColorStop(1, '#b0805a');
+  const r = mulberry32(3 + variant * 11);
+  const mx = (x) => (variant ? W - x : x);
+  const horizon = H * 0.6;
+  // Himmel: tiefes Blau oben, über dem Horizont ein warmes Abendband
+  const sky = ctx.createLinearGradient(0, 0, 0, horizon);
+  sky.addColorStop(0, '#16203a');
+  sky.addColorStop(0.45, '#3c4a6a');
+  sky.addColorStop(0.78, '#a7847a');
+  sky.addColorStop(1, '#e4b27a');
   ctx.fillStyle = sky;
   ctx.fillRect(0, 0, W, H);
-  // Hügel
-  const hill = (y0, amp, col, seed) => {
-    ctx.fillStyle = col;
+  // weiche Wolkenbänke, von unten angeleuchtet
+  for (let i = 0; i < 9; i++) {
+    const cx = r() * W, cy = H * (0.12 + r() * 0.3), rw = 90 + r() * 140, rh = 10 + r() * 14;
+    const g = ctx.createRadialGradient(cx, cy, 0, cx, cy, rw);
+    g.addColorStop(0, `rgba(${200 + r() * 40}, ${150 + r() * 30}, ${130 + r() * 20}, 0.22)`);
+    g.addColorStop(1, 'rgba(120, 110, 130, 0)');
+    ctx.fillStyle = g;
+    ctx.save(); ctx.translate(cx, cy); ctx.scale(1, rh / rw); ctx.translate(-cx, -cy);
+    ctx.beginPath(); ctx.arc(cx, cy, rw, 0, Math.PI * 2); ctx.fill();
+    ctx.restore();
+  }
+  // Abendstern
+  const sx = mx(W * 0.22), sy = H * 0.14;
+  const st = ctx.createRadialGradient(sx, sy, 0, sx, sy, 14);
+  st.addColorStop(0, 'rgba(255, 246, 220, 1)');
+  st.addColorStop(0.25, 'rgba(255, 236, 200, 0.5)');
+  st.addColorStop(1, 'rgba(255, 236, 200, 0)');
+  ctx.fillStyle = st;
+  ctx.fillRect(sx - 14, sy - 14, 28, 28);
+  // Hügel: ferne bläulich, nahe hell verschneit mit warmem Abendlicht auf den Kuppen
+  const hill = (y0, amp, top, bottom, seed) => {
+    const g = ctx.createLinearGradient(0, y0 - amp * 2, 0, y0 + 80);
+    g.addColorStop(0, top);
+    g.addColorStop(1, bottom);
+    ctx.fillStyle = g;
     ctx.beginPath();
     ctx.moveTo(0, H);
-    for (let x = 0; x <= W; x += 8) ctx.lineTo(x, y0 + Math.sin(x * 0.01 + seed) * amp + valueNoise(x * 0.02, seed) * amp);
+    for (let x = 0; x <= W; x += 6) ctx.lineTo(x, y0 + Math.sin(x * 0.009 + seed) * amp + valueNoise(x * 0.02, seed) * amp);
     ctx.lineTo(W, H);
     ctx.fill();
   };
-  hill(H * 0.55, 18, '#6c7280', 1);
-  hill(H * 0.66, 22, '#9aa0aa', 4);
-  hill(H * 0.78, 14, '#c9c6c0', 7);
-  // Tannen
-  const r = mulberry32(3);
-  for (let i = 0; i < 26; i++) {
-    const x = r() * W, base = H * (0.6 + r() * 0.12), h = 30 + r() * 70;
-    ctx.fillStyle = `rgb(${18 + r() * 10}, ${26 + r() * 10}, ${24 + r() * 8})`;
-    ctx.beginPath(); ctx.moveTo(x, base - h); ctx.lineTo(x + h * 0.28, base); ctx.lineTo(x - h * 0.28, base); ctx.fill();
+  hill(H * 0.56, 16, '#7d8398', '#5a6178', 1 + variant);
+  hill(H * 0.64, 20, '#c9bdb4', '#8d93a6', 4 + variant);
+  // Tannen auf dem mittleren Hügel, nach vorn größer
+  const fir = (x, base, h) => {
+    ctx.fillStyle = `rgb(${16 + r() * 10}, ${26 + r() * 10}, ${26 + r() * 8})`;
+    const tiers = 4;
+    for (let k = 0; k < tiers; k++) {
+      const t0 = k / tiers, w = h * (0.14 + 0.2 * (k + 1) / tiers);
+      const yTop = base - h + t0 * h * 0.8, yBot = base - h + (t0 + 0.42) * h;
+      ctx.beginPath(); ctx.moveTo(x, yTop); ctx.lineTo(x + w, yBot); ctx.lineTo(x - w, yBot); ctx.fill();
+    }
+    // Schnee auf der Lichtseite
+    ctx.fillStyle = 'rgba(235, 222, 210, 0.55)';
+    for (let k = 1; k < tiers; k++) {
+      const w = h * (0.14 + 0.2 * (k + 1) / tiers), yBot = base - h + (k / tiers + 0.42) * h;
+      ctx.beginPath(); ctx.ellipse(x + w * 0.35, yBot - 2, w * 0.45, 2.2, -0.15, 0, Math.PI * 2); ctx.fill();
+    }
+  };
+  const firs = [];
+  for (let i = 0; i < 18; i++) firs.push([r() * W, H * (0.6 + r() * 0.1), 26 + r() * 40]);
+  for (let i = 0; i < 5; i++) firs.push([mx(W * (0.04 + r() * 0.22)), H * (0.8 + r() * 0.08), 90 + r() * 50]);
+  firs.sort((p, q) => p[1] - q[1]).forEach(([x, b, h]) => fir(x, b, h));
+  // vorderer Schneehang
+  hill(H * 0.76, 12, '#eadbc8', '#a9a8b6', 7 + variant);
+  // Haus mit Licht in den Fenstern und Rauch aus dem Schornstein
+  const hx = mx(W * 0.64) - (variant ? 76 : 0), hy = H * 0.7, hw = 76, hh = 46;
+  ctx.fillStyle = 'rgba(80, 90, 120, 0.25)';
+  ctx.beginPath(); ctx.moveTo(hx, hy + hh); ctx.lineTo(hx + hw + 20, hy + hh + 8); ctx.lineTo(hx + hw, hy + hh); ctx.fill();
+  ctx.fillStyle = '#3a2a22'; ctx.fillRect(hx, hy, hw, hh);
+  ctx.fillStyle = '#2a1e1a'; ctx.fillRect(hx + hw * 0.62, hy - 34, 10, 26);
+  ctx.fillStyle = '#4a3a34';
+  ctx.beginPath(); ctx.moveTo(hx - 10, hy + 2); ctx.lineTo(hx + hw / 2, hy - 30); ctx.lineTo(hx + hw + 10, hy + 2); ctx.fill();
+  ctx.fillStyle = '#efe3d4';
+  ctx.beginPath(); ctx.moveTo(hx - 12, hy + 3); ctx.lineTo(hx + hw / 2, hy - 33); ctx.lineTo(hx + hw + 12, hy + 3); ctx.lineTo(hx + hw + 6, hy - 1); ctx.lineTo(hx + hw / 2, hy - 26); ctx.lineTo(hx - 6, hy - 1); ctx.fill();
+  for (let i = 0; i < 6; i++) {
+    ctx.fillStyle = `rgba(200, 196, 205, ${0.16 - i * 0.022})`;
+    ctx.beginPath(); ctx.arc(hx + hw * 0.62 + 5 + i * 7 + Math.sin(i) * 4, hy - 40 - i * 13, 6 + i * 3, 0, Math.PI * 2); ctx.fill();
   }
-  // Häuschen mit warmem Fenster
-  ctx.fillStyle = '#2a201c'; ctx.fillRect(W * 0.62, H * 0.66, 70, 44);
-  ctx.beginPath(); ctx.moveTo(W * 0.62 - 8, H * 0.66); ctx.lineTo(W * 0.62 + 35, H * 0.66 - 30); ctx.lineTo(W * 0.62 + 78, H * 0.66); ctx.fill();
-  ctx.fillStyle = '#ffc066'; ctx.fillRect(W * 0.62 + 14, H * 0.66 + 14, 12, 12); ctx.fillRect(W * 0.62 + 44, H * 0.66 + 14, 12, 12);
-  // Pinselstruktur, Firnis, Craquelé
-  overlayNoise(ctx, W, H, { scale: 2, alpha: 0.25, seed: 12, freq: 30, octaves: 2, mode: 'overlay' });
-  ctx.fillStyle = 'rgba(70, 40, 10, 0.35)';
+  for (const wx of [14, 46]) {
+    const cx = hx + wx + 7, cy = hy + 20;
+    const glow = ctx.createRadialGradient(cx, cy, 2, cx, cy, 46);
+    glow.addColorStop(0, 'rgba(255, 190, 100, 0.45)');
+    glow.addColorStop(1, 'rgba(255, 170, 80, 0)');
+    ctx.fillStyle = glow;
+    ctx.fillRect(cx - 46, cy - 46, 92, 92);
+    ctx.fillStyle = '#ffcf7a'; ctx.fillRect(hx + wx, hy + 13, 14, 14);
+    ctx.fillStyle = '#5a3a20'; ctx.fillRect(hx + wx + 6, hy + 13, 2, 14); ctx.fillRect(hx + wx, hy + 19, 14, 2);
+  }
+  // warmer Lichtschein auf dem Schnee vor dem Haus
+  const pool = ctx.createRadialGradient(hx + hw / 2, hy + hh + 14, 4, hx + hw / 2, hy + hh + 14, 80);
+  pool.addColorStop(0, 'rgba(255, 190, 120, 0.35)');
+  pool.addColorStop(1, 'rgba(255, 190, 120, 0)');
+  ctx.fillStyle = pool;
+  ctx.fillRect(hx - 60, hy + hh - 20, hw + 120, 90);
+  if (variant) {
+    // zugefrorener Weiher, spiegelt den Abendhimmel
+    const px = W * 0.5, py = H * 0.9;
+    const ice = ctx.createLinearGradient(0, py - 18, 0, py + 18);
+    ice.addColorStop(0, '#d8b48c'); ice.addColorStop(1, '#6a7590');
+    ctx.fillStyle = ice;
+    ctx.beginPath(); ctx.ellipse(px, py, 150, 18, 0, 0, Math.PI * 2); ctx.fill();
+  } else {
+    // Weg zum Haus
+    ctx.strokeStyle = 'rgba(150, 140, 160, 0.5)'; ctx.lineWidth = 5; ctx.lineCap = 'round';
+    ctx.beginPath(); ctx.moveTo(hx + hw * 0.3, hy + hh + 2); ctx.quadraticCurveTo(hx - 40, H * 0.88, hx - 10, H); ctx.stroke();
+  }
+  // Pinselstruktur, Firnis, leichte Randabdunklung
+  overlayNoise(ctx, W, H, { scale: 2, alpha: 0.22, seed: 12 + variant, freq: 30, octaves: 2, mode: 'overlay' });
   ctx.globalCompositeOperation = 'multiply';
+  ctx.fillStyle = 'rgba(232, 208, 168, 1)';
   ctx.fillRect(0, 0, W, H);
   ctx.globalCompositeOperation = 'source-over';
-  const vg = ctx.createRadialGradient(W / 2, H / 2, H * 0.3, W / 2, H / 2, W * 0.7);
+  const vg = ctx.createRadialGradient(W / 2, H / 2, H * 0.35, W / 2, H / 2, W * 0.72);
   vg.addColorStop(0, 'rgba(0,0,0,0)');
-  vg.addColorStop(1, 'rgba(10,5,0,0.7)');
+  vg.addColorStop(1, 'rgba(20,10,0,0.45)');
   ctx.fillStyle = vg;
   ctx.fillRect(0, 0, W, H);
   return c;
 }
 
+// Lichtkegel einer Bildleuchte: oben hell und warm, nach unten abfallend, zu den Seiten dunkler
+export function pictureLightCanvas(w = 64, h = 128) {
+  const c = canvas(w, h);
+  const ctx = c.getContext('2d');
+  const g = ctx.createLinearGradient(0, 0, 0, h);
+  g.addColorStop(0, '#ffe0b0');
+  g.addColorStop(0.35, '#9a8466');
+  g.addColorStop(1, '#2a2218');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, w, h);
+  const s = ctx.createLinearGradient(0, 0, w, 0);
+  s.addColorStop(0, 'rgba(0,0,0,0.55)');
+  s.addColorStop(0.25, 'rgba(0,0,0,0)');
+  s.addColorStop(0.75, 'rgba(0,0,0,0)');
+  s.addColorStop(1, 'rgba(0,0,0,0.55)');
+  ctx.fillStyle = s;
+  ctx.fillRect(0, 0, w, h);
+  return c;
+}
+
+// Fensterbild des Mondlichts auf dem Boden: zwei Flügel, drei Reihen Scheiben. Klein gezeichnet,
+// damit die Kanten durch das Filtern der Textur weich werden. u: Fensterbreite, v: Fensterhöhe (unten 0)
+export function moonPatchCanvas() {
+  const W = 40, H = 60;
+  const c = canvas(W, H);
+  const ctx = c.getContext('2d');
+  ctx.fillStyle = '#000';
+  ctx.fillRect(0, 0, W, H);
+  const m = 2, bar = 2, bottomRail = 2.6;
+  const g = ctx.createLinearGradient(0, H, 0, 0);
+  g.addColorStop(0, '#ffffff');
+  g.addColorStop(1, '#8a8a8a');
+  ctx.fillStyle = g;
+  ctx.fillRect(m, m, W - 2 * m, H - 2 * m - bottomRail);
+  ctx.fillStyle = '#000';
+  ctx.fillRect(W / 2 - bar / 2, 0, bar, H);
+  for (let k = 1; k < 3; k++) ctx.fillRect(0, H - m - bottomRail - ((H - 2 * m - bottomRail) * k) / 3 - bar / 2, W, bar);
+  // Vorhänge nehmen an den Seiten etwas weg
+  const side = ctx.createLinearGradient(0, 0, W, 0);
+  side.addColorStop(0, 'rgba(0,0,0,0.85)');
+  side.addColorStop(0.16, 'rgba(0,0,0,0)');
+  side.addColorStop(0.84, 'rgba(0,0,0,0)');
+  side.addColorStop(1, 'rgba(0,0,0,0.85)');
+  ctx.fillStyle = side;
+  ctx.fillRect(0, 0, W, H);
+  return c;
+}
+
 // ============================================================================ Nacht vor dem Fenster
+// Lage des Mondes im Nachthimmel als Texturkoordinate (u nach rechts, v nach oben).
+// u ab 0.39: seine gespiegelte Kopie liegt dann jenseits des Rands der 16 m breiten Himmelsfläche
+export const NIGHT_MOON = { u: 0.4, v: 0.8 };
 export function nightCanvas() {
   const W = 1024, H = 1024; // logische Größe, gezeichnet in doppelter Auflösung
   const c = canvas(W * 2, H * 2);
@@ -711,8 +869,8 @@ export function nightCanvas() {
     ctx.fillStyle = `rgba(220,230,255,${0.2 + r() * 0.6})`;
     ctx.fillRect(r() * W, r() * H * 0.55, r() > 0.9 ? 2 : 1.2, r() > 0.9 ? 2 : 1.2);
   }
-  // Mond
-  const mx = W * 0.7, my = H * 0.2;
+  // Mond (Lage in NIGHT_MOON, danach richtet sich der Mondschein im Raum)
+  const mx = W * NIGHT_MOON.u, my = H * (1 - NIGHT_MOON.v);
   const mg = ctx.createRadialGradient(mx, my, 0, mx, my, 220);
   mg.addColorStop(0, 'rgba(230,235,255,0.5)');
   mg.addColorStop(0.15, 'rgba(180,195,230,0.18)');

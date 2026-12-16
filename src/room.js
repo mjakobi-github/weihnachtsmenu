@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import * as T from './textures.js';
 import { addRoomAO } from './lighting.js';
 import {
-  createFire, createSmoke, createEmbers, createCandleFlame, createFairyLights, fairyColor, garlandCurve, createSnow, createDust,
+  createFire, createSmoke, createEmbers, createCandleFlame, createFairyLights, warmColor, garlandCurve, createSnow, createDust,
 } from './effects.js';
 import { mulberry32 } from './util.js';
 import { sprigGeometry, sprigMaterial, orientSprig, snowyFir } from './foliage.js';
@@ -19,7 +19,7 @@ export const FIREPLACE = { z: -5 };
 
 
 export function buildRoom(ctx) {
-  const { scene, pixelRatio } = ctx;
+  const { scene, pixelRatio, guestName = '' } = ctx;
   const updaters = [];
   const glowTex = T.toTexture(T.glowCanvas(), { srgb: false });
 
@@ -283,12 +283,17 @@ export function buildRoom(ctx) {
   });
 
   // Gemälde über dem Kamin mit Goldrahmen
-  const paint = new THREE.Mesh(new THREE.PlaneGeometry(1.1, 0.79), new THREE.MeshStandardMaterial({ map: T.toTexture(T.paintingCanvas()), roughness: 0.4 }));
+  // Die Bildleuchte wirft ihren Schein als Lichtkarte aufs Bild: oben hell, nach unten weich auslaufend
+  const pictureLight = T.toTexture(T.pictureLightCanvas());
+  const paint = new THREE.Mesh(new THREE.PlaneGeometry(1.1, 0.79), new THREE.MeshStandardMaterial({
+    map: T.toTexture(T.paintingCanvas()), roughness: 0.4, lightMap: pictureLight, lightMapIntensity: 2.2,
+  }));
   paint.position.set(0, 2.08, 0.42);
   fp.add(paint);
   frame(fp, 1.1, 0.79, 0.09, goldMat, new THREE.Vector3(0, 2.08, 0.42));
-  // Bildleuchte (Messing) mit warmem Licht
+  // Bildleuchte (Messing) mit warm glimmendem Leuchtstab an der Unterseite
   box(0.5, 0.03, 0.05, brassMat, 0, 2.6, 0.48, fp);
+  box(0.44, 0.006, 0.022, new THREE.MeshBasicMaterial({ color: new THREE.Color(2.2, 1.6, 0.9) }), 0, 2.584, 0.48, fp);
 
   // Kaminuhr
   const clock = new THREE.Group();
@@ -507,11 +512,6 @@ export function buildRoom(ctx) {
   const snowLedge = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.05, winW), new THREE.MeshStandardMaterial({ color: 0xc8d4ea, roughness: 1, emissive: 0x2a3550, emissiveIntensity: 0.6 }));
   snowLedge.position.set(ROOM.w / 2 + 0.32, WIN.y0 + 0.02, winCenterZ);
   scene.add(snowLedge);
-  // Mondlicht
-  const moon = new THREE.DirectionalLight(0x8aa2d8, 0.35);
-  moon.position.set(ROOM.w / 2 + 3, 4, winCenterZ + 1);
-  moon.target.position.set(0, 0, winCenterZ - 1);
-  scene.add(moon, moon.target);
   // Samtvorhänge: oben breit, auf Höhe des Raffhalters zu einem Bündel gerafft und zur Seite gezogen
   const CUR = { top: ROOM.h - 0.2, bottom: 0.04, tie: 1.15, wTop: 0.64, wTie: 0.15, wBot: 0.46, shift: 0.13, cloth: 1.0, folds: 7 };
   const curtainShape = (y) => {
@@ -608,10 +608,33 @@ export function buildRoom(ctx) {
     fin.position.set(ROOM.w / 2 - 0.12, CUR.top + 0.03, winCenterZ + s2 * ((winW + 1.5) / 2 + 0.03));
     scene.add(fin);
   }
+  // Mondlicht: das Fensterbild fällt kühl und weich auf den Boden (nur eine Fläche, kein echtes Licht).
+  // Die Richtung kommt vom Mond im Nachthimmel durch die Fenstermitte.
+  {
+    // Das 9 m breite Himmelsbild liegt mittig auf der Fläche: u = 0.5 ist ihre Mitte
+    const moon = new THREE.Vector3((T.NIGHT_MOON.u - 0.5) * 9, (T.NIGHT_MOON.v - 0.5) * 9, 0).applyEuler(night.rotation).add(night.position);
+    const ray = new THREE.Vector3(ROOM.w / 2 + 0.16, winCenterY, winCenterZ).sub(moon);
+    const dirX = ray.x / -ray.y, dirZ = ray.z / -ray.y; // Versatz pro Meter Fallhöhe
+    const onFloor = (y, z) => [ROOM.w / 2 + 0.16 + dirX * y, z + dirZ * y];
+    const corners = [[WIN.y0, WIN.z0], [WIN.y0, WIN.z1], [WIN.y1, WIN.z1], [WIN.y1, WIN.z0]].map(([y, z]) => onFloor(y, z));
+    const MOON_Y = 0.009;
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(corners.flatMap(([x, z]) => [x, MOON_Y, z]), 3));
+    geo.setAttribute('uv', new THREE.Float32BufferAttribute([0, 0, 1, 0, 1, 1, 0, 1], 2));
+    geo.setIndex([0, 2, 1, 0, 3, 2]);
+    const moonPatch = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({
+      map: T.toTexture(T.moonPatchCanvas(), { aniso: false }), color: new THREE.Color(0.07, 0.1, 0.16),
+      transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+      polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2,
+    }));
+    moonPatch.renderOrder = 1;
+    moonPatch.userData.noShadow = moonPatch.userData.noContact = moonPatch.userData.noCast = true;
+    scene.add(moonPatch);
+  }
   // Lichterkette im Fenster
   const winLights = [];
   const wl = garlandCurve(new THREE.Vector3(ROOM.w / 2 - 0.08, WIN.y1 + 0.05, WIN.z0 - 0.1), new THREE.Vector3(ROOM.w / 2 - 0.08, WIN.y1 + 0.05, WIN.z1 + 0.1), 0.22, 22);
-  wl.forEach((p, i) => winLights.push({ p, color: fairyColor(i), size: 1.0 }));
+  wl.forEach((p, i) => winLights.push({ p, color: warmColor(i), size: 1.0 }));
 
   // Silhouetten-Porträts
   const silMat = (v) => new THREE.MeshStandardMaterial({ map: T.toTexture(T.silhouetteCanvas(v)), roughness: 0.6 });
@@ -631,7 +654,7 @@ export function buildRoom(ctx) {
   oval(1, new THREE.Vector3(ROOM.w / 2 - 0.03, 1.8, 1.2), -Math.PI / 2);
 
   // Großes Gemälde an der Westwand
-  const p2 = new THREE.Mesh(new THREE.PlaneGeometry(1.2, 0.86), new THREE.MeshStandardMaterial({ map: T.toTexture(T.paintingCanvas()), roughness: 0.45 }));
+  const p2 = new THREE.Mesh(new THREE.PlaneGeometry(1.2, 0.86), new THREE.MeshStandardMaterial({ map: T.toTexture(T.paintingCanvas(1)), roughness: 0.45 }));
   p2.rotation.y = Math.PI / 2;
   p2.position.set(-ROOM.w / 2 + 0.03, 1.85, 2.6);
   scene.add(p2);
@@ -674,7 +697,7 @@ export function buildRoom(ctx) {
   updaters.push(...hall.updaters);
 
   // --------------------------------------------------------------- Tisch
-  const table = buildTable({ woodMat, brassMat, goldMat, candleMat, glowTex });
+  const table = buildTable({ woodMat, brassMat, goldMat, candleMat, glowTex, guestName });
   scene.add(table.group);
   scene.add(table.lights);
   updaters.push(...table.updaters);
@@ -697,14 +720,14 @@ export function buildRoom(ctx) {
   let ci = 0;
   garlandPts.forEach((p, i) => {
     if (i % 2) return;
-    lightPts.push({ p: p.clone().add(new THREE.Vector3(0, 0.03, 0.06)), color: fairyColor(ci++), size: 1.1 });
+    lightPts.push({ p: p.clone().add(new THREE.Vector3(0, 0.03, 0.06)), color: warmColor(ci++), size: 1.1 });
   });
   lightPts.push(...winLights);
   const wireMat = new THREE.LineBasicMaterial({ color: 0x0b0a08 });
   const strand = (a, b, sag, n, size = 1.2, every = 2) => {
     const pts = garlandCurve(a, b, sag, n);
     scene.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), wireMat));
-    pts.forEach((p, i) => { if (i % every === 0) lightPts.push({ p: p.clone().add(new THREE.Vector3(0, -0.015, 0)), color: fairyColor(ci++), size }); });
+    pts.forEach((p, i) => { if (i % every === 0) lightPts.push({ p: p.clone().add(new THREE.Vector3(0, -0.015, 0)), color: warmColor(ci++), size }); });
   };
   // Girlanden quer unter der Decke (diagonal, zwei Richtungen)
   const V = (x, y, z) => new THREE.Vector3(x, y, z);
@@ -1012,7 +1035,7 @@ function buildHallway({ wallMat, floorMat, woodDarkMat, brassMat, candleMat }) {
   return { group, updaters, doorGlow };
 }
 
-function buildTable({ woodMat, brassMat, goldMat, candleMat, glowTex }) {
+function buildTable({ woodMat, brassMat, goldMat, candleMat, glowTex, guestName }) {
   const group = new THREE.Group();
   const updaters = [];
   group.position.set(TABLE.x, 0, TABLE.z);
@@ -1048,12 +1071,13 @@ function buildTable({ woodMat, brassMat, goldMat, candleMat, glowTex }) {
     const N = 18;
     for (let k = 1; k <= N; k++) {
       const t = k / N;
-      prof.push([R + 0.026 + 0.05 * Math.pow(t, 1.6), h - 0.04 - (h - 0.04 - bottom) * t]);
+      prof.push([R + 0.026 + 0.065 * Math.pow(t, 1.5), h - 0.04 - (h - 0.04 - bottom) * t]);
     }
     const skirtGeo = new THREE.LatheGeometry(prof.map(([x, y]) => new THREE.Vector2(x, y)), 220);
     const fold = (a) => {
-      const f = 0.55 * Math.sin(a * 13 + 0.4) + 0.3 * Math.sin(a * 21 + 2.1) + 0.2 * Math.sin(a * 7 + 1.1) + 0.12 * Math.sin(a * 34 + 0.7);
-      return Math.sign(f) * Math.pow(Math.abs(f), 0.8);
+      // unregelmäßige Bahnen: breite Wellen, darin schmalere Kniffe
+      const f = 0.55 * Math.sin(a * 13 + 0.4 + 0.6 * Math.sin(a * 3 + 1.0)) + 0.3 * Math.sin(a * 21 + 2.1) + 0.2 * Math.sin(a * 7 + 1.1) + 0.12 * Math.sin(a * 34 + 0.7);
+      return Math.sign(f) * Math.pow(Math.abs(f), 0.7);
     };
     const p = skirtGeo.attributes.position;
     for (let i = 0; i < p.count; i++) {
@@ -1061,12 +1085,27 @@ function buildTable({ woodMat, brassMat, goldMat, candleMat, glowTex }) {
       const a = Math.atan2(z, x);
       // Falten setzen erst unterhalb der Kante ein und werden nach unten tiefer
       const k = Math.min(1, Math.max(0, (h - 0.03 - y) / (h - 0.03 - bottom)));
-      const r = Math.hypot(x, z) + fold(a) * 0.03 * Math.pow(k, 0.7);
+      const r = Math.hypot(x, z) + fold(a) * 0.042 * Math.pow(k, 0.65);
       p.setX(i, Math.cos(a) * r);
       p.setZ(i, Math.sin(a) * r);
-      if (y < bottom + 0.001) p.setY(i, y + fold(a + 0.3) * 0.012);
+      if (y < bottom + 0.001) p.setY(i, y + fold(a + 0.3) * 0.016);
     }
     skirtGeo.computeVertexNormals();
+    // Saum: umgeschlagene Kante mit zwei feinen Ziernähten knapp über dem unteren Rand
+    clothMat.onBeforeCompile = (sh) => {
+      sh.vertexShader = sh.vertexShader
+        .replace('#include <common>', '#include <common>\nvarying float vHem;')
+        .replace('#include <uv_vertex>', '#include <uv_vertex>\nvHem = uv.y;');
+      sh.fragmentShader = sh.fragmentShader
+        .replace('#include <common>', '#include <common>\nvarying float vHem;')
+        .replace('#include <map_fragment>', `#include <map_fragment>
+          float hemW = fwidth(vHem);
+          float hemEdge = smoothstep(0.925, 0.93, vHem);
+          float seam = 1.0 - (1.0 - smoothstep(0.0, hemW * 1.5, abs(vHem - 0.93))) * 0.35
+                     - (1.0 - smoothstep(0.0, hemW * 1.5, abs(vHem - 0.975))) * 0.25;
+          diffuseColor.rgb *= seam * (1.0 - 0.06 * hemEdge);`);
+    };
+    clothMat.customProgramCacheKey = () => 'clothHem';
     group.add(new THREE.Mesh(skirtGeo, clothMat));
   }
   // Tischläufer aus Samt mit Goldborte (quer), endet mit Spitzen innerhalb der Tischplatte
@@ -1146,6 +1185,34 @@ function buildTable({ woodMat, brassMat, goldMat, candleMat, glowTex }) {
   const wineGeo = new THREE.LatheGeometry([[0, 0.097], [0.008, 0.098], [0.02, 0.105], [0.03, 0.118], [0.0345, 0.135], [0, 0.135]].map(([x, y]) => new THREE.Vector2(x, y)), 32);
   const wineMat = new THREE.MeshStandardMaterial({ color: 0x5a0614, roughness: 0.06, transparent: true, opacity: 0.93, depthWrite: false });
   const PLACE_Y = CLOTH_Y + 0.0015;
+  // Stoffserviette in Weinrot, längs gefaltet und von einem Messingring in der Mitte gerafft
+  const napkinMat = new THREE.MeshPhysicalMaterial({
+    color: 0x6e1420, roughness: 0.85, sheen: 0.6, sheenRoughness: 0.5, sheenColor: new THREE.Color(0xd07080),
+    bumpMap: T.toTexture(weave, { srgb: false, repeat: [24, 40] }), bumpScale: 0.2,
+  });
+  const NAP = { w: 0.085, h: 0.014, l: 0.16 };
+  const napkinGeo = new THREE.BoxGeometry(NAP.w, NAP.h, NAP.l, 8, 2, 16);
+  {
+    const np = napkinGeo.attributes.position;
+    for (let i = 0; i < np.count; i++) {
+      const x = np.getX(i), y = np.getY(i), z = np.getZ(i);
+      const pinch = Math.exp(-((z / 0.03) ** 2)); // im Ring schmaler und höher zusammengerafft
+      const round = 1 - (2 * x / NAP.w) ** 2; // Stoff wölbt sich zur Mitte
+      np.setX(i, x * (1 - 0.34 * pinch));
+      np.setY(i, (y + NAP.h / 2) * (1 + 0.45 * pinch) * (0.55 + 0.45 * round));
+    }
+    napkinGeo.computeVertexNormals();
+  }
+  const napkinRingGeo = new THREE.TorusGeometry(0.032, 0.0035, 8, 40);
+  const napkin = () => {
+    const n = new THREE.Group();
+    n.add(new THREE.Mesh(napkinGeo, napkinMat));
+    const ring = new THREE.Mesh(napkinRingGeo, brassMat);
+    ring.scale.set(1, 0.32, 1);
+    ring.position.y = 0.0115;
+    n.add(ring);
+    return n;
+  };
   const place = (x, z, rot, withWine) => {
     const g = new THREE.Group();
     g.position.set(x, PLACE_Y, z);
@@ -1175,8 +1242,36 @@ function buildTable({ woodMat, brassMat, goldMat, candleMat, glowTex }) {
   const myPlace = place(0, 0.38, 0, false);
   // Seitliche Gedecke neben (nicht auf) dem Tischläufer
   // Gast links schaut nach +x (zur Tischmitte), Gast rechts nach -x
-  place(-0.5, 0.16, -Math.PI / 2, true);
-  place(0.5, 0.16, Math.PI / 2, true);
+  // Ihre Servietten liegen schräg auf dem Teller, die des Gastes links neben der Gabel
+  for (const sx of [-1, 1]) {
+    const pl = place(sx * 0.5, 0.16, -sx * Math.PI / 2, true);
+    const n = napkin();
+    n.position.y = 0.0095;
+    n.rotation.y = 0.55 * sx;
+    pl.add(n);
+  }
+  const myNapkin = napkin();
+  myNapkin.position.set(-0.3, 0, 0.1);
+  myPlace.add(myNapkin);
+  // Tischkarte mit dem Namen des Gastes, als Zelt gefaltet, oberhalb des Tellers
+  {
+    const card = new THREE.Group();
+    const CW = 0.092, CH = 0.051, lean = 0.46, foot = Math.sin(lean) * CH;
+    const panel = new THREE.PlaneGeometry(CW, CH);
+    panel.translate(0, CH / 2, 0);
+    // Die Kerzen stehen hinter der Karte: ein wenig Eigenleuchten ersetzt das durchscheinende Gegenlicht
+    const cardTex = T.toTexture(T.placeCardCanvas(guestName));
+    const front = new THREE.Mesh(panel, new THREE.MeshStandardMaterial({ map: cardTex, roughness: 0.8, emissive: 0xffd9a8, emissiveMap: cardTex, emissiveIntensity: 0.22 }));
+    front.position.z = foot;
+    front.rotation.x = -lean;
+    const back = new THREE.Mesh(panel, new THREE.MeshStandardMaterial({ color: 0xe6dac0, roughness: 0.85 }));
+    back.position.z = -foot;
+    back.rotation.set(lean, Math.PI, 0);
+    card.add(front, back);
+    card.position.set(-0.085, 0.0005, -0.2);
+    card.rotation.y = 0.12;
+    myPlace.add(card);
+  }
 
   // Kerzenleuchter und Gesteck auf dem Tisch
   const tableCandles = [];
@@ -1216,7 +1311,7 @@ function buildTable({ woodMat, brassMat, goldMat, candleMat, glowTex }) {
     candleLight.intensity = 1.1 * f;
   });
   // Lichterkette im Gesteck
-  const fl = centerPts.filter((_, i) => i % 2 === 0).map((p, i) => ({ p: p.clone().add(new THREE.Vector3(0, 0.03, 0)).applyMatrix4(new THREE.Matrix4().makeTranslation(TABLE.x, 0, TABLE.z)), color: fairyColor(i), size: 0.75 }));
+  const fl = centerPts.filter((_, i) => i % 2 === 0).map((p, i) => ({ p: p.clone().add(new THREE.Vector3(0, 0.03, 0)).applyMatrix4(new THREE.Matrix4().makeTranslation(TABLE.x, 0, TABLE.z)), color: warmColor(i), size: 0.75 }));
   const lights = createFairyLights(fl, { size: 1 });
 
   return { group, updaters, myPlace, lights, platePos: new THREE.Vector3(TABLE.x, TABLE.h + 0.023, TABLE.z + 0.38) };

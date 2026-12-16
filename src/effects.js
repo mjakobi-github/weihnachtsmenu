@@ -242,6 +242,15 @@ export const FAIRY_COLORS = [
   new THREE.Color(1.0, 0.4, 0.08),   // orange
 ];
 export const fairyColor = (i) => FAIRY_COLORS[((i % FAIRY_COLORS.length) + FAIRY_COLORS.length) % FAIRY_COLORS.length];
+// Warmweiße Palette für die Ketten im Raum (Glühlampen um 2700 K, vereinzelt goldener)
+export const WARM_COLORS = [
+  new THREE.Color(1.0, 0.7, 0.36),
+  new THREE.Color(1.0, 0.76, 0.44),
+  new THREE.Color(0.95, 0.64, 0.3),
+  new THREE.Color(1.0, 0.72, 0.4),
+  new THREE.Color(1.0, 0.58, 0.2),
+];
+export const warmColor = (i) => WARM_COLORS[((i % WARM_COLORS.length) + WARM_COLORS.length) % WARM_COLORS.length];
 // points: [{p: Vector3, color: Color, size}]
 export function createFairyLights(points, { size = 1, pixelRatio = 1 } = {}) {
   const n = points.length;
@@ -445,10 +454,17 @@ export const FinishShader = {
       }
       vec4 c = texture2D(tDiffuse, uv);
       vec3 col = c.rgb;
-      // warme Schatten, leicht gedämpfte Lichter
+      // Farbabstimmung: Lichter warm wie Kerzenschein, tiefe Schatten mit einem Hauch Blaugrün (Tiefe),
+      // Schwarz leicht angehoben, sanfte S-Kurve für satte Mitteltöne
       float l = dot(col, vec3(0.299, 0.587, 0.114));
-      col = mix(col, col * vec3(1.06, 0.98, 0.88), 0.6);
-      col += vec3(0.012, 0.006, 0.0) * (1.0 - l);
+      float hi = smoothstep(0.04, 0.55, l);
+      col *= mix(vec3(0.94, 1.0, 1.07), vec3(1.05, 0.98, 0.9), hi);
+      col = clamp(col, 0.0, 1.0);
+      col = mix(col, col * col * (3.0 - 2.0 * col), 0.22);
+      col = col * 0.985 + vec3(0.010, 0.012, 0.016);
+      // Schatten leicht entsättigt, damit dunkles Rot und Holz ruhig statt grell wirken
+      float l2 = dot(col, vec3(0.299, 0.587, 0.114));
+      col = mix(vec3(l2), col, 0.92 + 0.08 * hi);
       // Vignette
       vec2 d = vUv - 0.5;
       float v = smoothstep(0.85, 0.2, length(d * vec2(1.0, 1.1)));

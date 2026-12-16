@@ -209,7 +209,7 @@ class App {
     scene.environment = pmrem.fromScene(envScene, 0.04).texture;
     scene.environmentIntensity = 0.6;
 
-    const room = (this.room = buildRoom({ scene, pixelRatio: this.pixelRatio }));
+    const room = (this.room = buildRoom({ scene, pixelRatio: this.pixelRatio, guestName }));
     const tree = (this.tree = buildTree({ scene, pixelRatio: this.pixelRatio, glowTex: room.glowTex }));
     this.updaters = [...room.updaters, ...tree.updaters];
     this.pixelRatioTargets = [...room.pixelRatioTargets, ...tree.pixelRatioTargets];
