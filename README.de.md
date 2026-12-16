@@ -137,7 +137,7 @@ Im Heimnetz am besten eine feste IP-Adresse für den Server einstellen, damit di
 - **Prozeduraler Raumklang** (Web Audio, HRTF): Kaminfeuer aus der richtigen Richtung, Tür, Schritte,
   Papier, Siegelbruch, Spieluhr mit „Stille Nacht“
 - Drei Qualitätsstufen (hoch/mittel/niedrig), aus dem Gerät geschätzt und während des Laufens in beide Richtungen
-  angepasst; erzwingen mit `?q=low`, `?q=mid` oder `?q=high`. Ohne WebGL erscheint direkt die Menükarte
+  angepasst; erzwingen mit `?q=low`, `?q=mid` oder `?q=high`; `?fps` zeigt Bildrate, Stufe und Renderauflösung. Ohne WebGL erscheint direkt die Menükarte
 
 ## Lizenz
 

@@ -26,7 +26,8 @@ import { buildEnvelope, ENV, CARD } from './envelope.js';
 import { shaderTime, FinishShader } from './effects.js';
 import { SoundScape } from './audio.js';
 import { tween, wait, updateTweens, ease, clamp, damp, lerp } from './util.js';
-import { TIERS, QualityGovernor, FramePacer, guessTier, forcedTier, bloomSize } from './quality.js';
+import { batchStatic, disposeUnused } from './batch.js';
+import { TIERS, QualityGovernor, FramePacer, guessTier, forcedTier, bloomSize, pixelRatioFor } from './quality.js';
 import { WALK, STAND, PIANO_STAND, ARMCHAIR_STAND, move as moveWalk, stepToward, pickFloor, findPath, prepareWalk } from './walk.js';
 import { createKeyboard } from './keyboard.js';
 
@@ -173,9 +174,13 @@ class App {
     const renderer = (this.renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance', stencil: false }));
     // Qualitätsstufe: per Link erzwungen (?q=low|mid|high) oder aus dem Gerät geschätzt und danach laufend angepasst
     const forced = forcedTier(location.search);
-    this.tier = forced || guessTier(deviceInfo(renderer));
+    const device = deviceInfo(renderer);
+    this.mobile = device.mobile;
+    this.tier = forced || guessTier(device);
     this.governor = forced ? null : new QualityGovernor(this.tier);
-    this.pixelRatio = Math.min(window.devicePixelRatio || 1, TIERS[this.tier].maxPixelRatio);
+    this.pixelRatio = this.tierPixelRatio();
+    // ?fps: Bildraten-Anzeige; die App ist dann zum Messen über die Konsole als window.app erreichbar
+    if (new URLSearchParams(location.search).has('fps')) { this.fpsMeter = createFpsMeter(device.gpu); window.app = this; }
     renderer.setPixelRatio(this.pixelRatio);
     renderer.setSize(window.innerWidth, window.innerHeight, false);
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -189,10 +194,6 @@ class App {
 
     this.camera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.02, 60);
     scene.add(this.camera);
-    // sanftes Licht „aus der Hand“, nur beim Lesen aktiv
-    this.handLight = new THREE.PointLight(0xffc890, 0, 0, 2);
-    this.handLight.position.set(0.12, 0.18, 0.05);
-    this.camera.add(this.handLight);
 
     // Warme Umgebung für Spiegelungen auf Messing, Gold und Kugeln
     const pmrem = new THREE.PMREMGenerator(renderer);
@@ -211,7 +212,15 @@ class App {
     scene.environmentIntensity = 0.6;
 
     const room = (this.room = buildRoom({ scene, pixelRatio: this.pixelRatio, guestName }));
+    // Flurlicht und Handlicht sind dasselbe Licht: jedes Punktlicht kostet auf schwachen Geräten
+    // spürbar, auch mit Stärke 0, und ein zusätzliches oder wegfallendes Licht erzwingt neue
+    // Shader. Ist die Tür hinter dem Gast zu, wird das Flurlicht zum Licht „aus der Hand“.
+    this.handLight = room.hallLight;
     const tree = (this.tree = buildTree({ scene, pixelRatio: this.pixelRatio, glowTex: room.glowTex }));
+    // In der niedrigen Stufe fehlt dieses Licht; vor der Tür leuchtet dann das Baumlicht den Flur
+    // aus (der Baum ist hinter der geschlossenen Tür nicht zu sehen). Die Zahl der Lichter bleibt gleich.
+    this.treeLight = tree.light;
+    this.treeLightHome = { parent: tree.light.parent, pos: tree.light.position.clone(), color: tree.light.color.clone(), intensity: tree.light.intensity };
     this.updaters = [...room.updaters, ...tree.updaters];
     // Pianino: Klaviatur zum Spielen, gedrückte Tasten bewegen sich auch am Instrument
     this.piano = room.piano;
@@ -227,16 +236,19 @@ class App {
     this.shadowFlicker = TIERS[this.tier].shadowFlicker;
     this.shadowFrame = 0;
     this.optionalLights = room.optionalLights;
-    this.setExtraLights(TIERS[this.tier].extraLights);
     setupFireShadows(renderer, scene, room.fireLight);
+    this.setExtraLights(TIERS[this.tier].extraLights);
+    // schwache Geräte: Kontaktschatten und Raumspiegelung kleiner vorberechnen (Laden geht schneller)
+    const light = this.tier === 'low';
     bakeContactShadow(renderer, scene, {
-      center: new THREE.Vector3(0, 0.0075, 0), width: ROOM.w, depth: ROOM.d, height: 0.5, res: 1024, blur: 3.2, opacity: 0.92,
+      center: new THREE.Vector3(0, 0.0075, 0), width: ROOM.w, depth: ROOM.d, height: 0.5, res: light ? 512 : 1024, blur: light ? 1.8 : 3.2, opacity: 0.92,
     });
     bakeContactShadow(renderer, scene, {
       center: new THREE.Vector3(TABLE.x, room.tableTopY + 0.0006, TABLE.z), width: TABLE.r * 2, depth: TABLE.r * 2,
-      height: 0.2, res: 512, blur: 2.2, opacity: 0.85, circle: true,
+      height: 0.2, res: light ? 256 : 512, blur: light ? 1.3 : 2.2, opacity: 0.85, circle: true,
     });
-    captureRoomEnvironment(renderer, scene, new THREE.Vector3(TABLE.x, 1.55, TABLE.z + 0.2), { intensity: 0.9 });
+    captureRoomEnvironment(renderer, scene, new THREE.Vector3(TABLE.x, 1.55, TABLE.z + 0.2), { intensity: 0.9, size: light ? 128 : 256 });
+    if (!(import.meta.env.DEV && new URLSearchParams(location.search).has('nobatch'))) this.batchScene();
     renderer.shadowMap.needsUpdate = true;
 
     // Umschlag auf dem Teller
@@ -270,7 +282,7 @@ class App {
     this.bloom = new UnrealBloomPass(new THREE.Vector2(window.innerWidth / 2, window.innerHeight / 2), 0.42, 0.5, 0.95);
     // Leuchten unabhängig von der Auflösungsstufe immer gleich fein rechnen (sonst flackern kleine Lichter)
     const bloomSetSize = this.bloom.setSize.bind(this.bloom);
-    this.bloom.setSize = (w, h) => bloomSetSize(...bloomSize(w, h, this.pixelRatio));
+    this.bloom.setSize = (w, h) => bloomSetSize(...bloomSize(w, h, this.pixelRatio, TIERS[this.tier].bloomScale));
     composer.addPass(this.bloom);
     composer.addPass(new OutputPass());
     this.finish = new ShaderPass(FinishShader);
@@ -299,9 +311,59 @@ class App {
     document.addEventListener('visibilitychange', () => this.governor?.hold(1.5));
   }
 
-  // Lampe und Türschein als echte Lichter an oder aus (ihr Glühen bleibt sichtbar)
+  // Unbewegliche Teile zusammenfassen (src/batch.js). Was sich bewegt, findet ein Probelauf:
+  // alle Updater zu mehreren Zeitpunkten und die Tür halb offen; was dabei seine Lage oder
+  // Sichtbarkeit ändert, bleibt einzeln. Tür und Uhrzeiger sind zusätzlich ausdrücklich markiert.
+  batchScene() {
+    const scene = this.scene;
+    const seen = new Map();
+    scene.updateMatrixWorld(true);
+    scene.traverse((o) => seen.set(o, { m: o.matrixWorld.clone(), v: o.visible }));
+    const changed = new Set();
+    const check = () => {
+      scene.updateMatrixWorld(true);
+      for (const [o, s] of seen) if (o.visible !== s.v || !o.matrixWorld.equals(s.m)) changed.add(o);
+    };
+    for (const t of [0.37, 1.91, 4.6, 7.3, 12.9]) { for (const u of this.updaters) u(0.05, t); check(); }
+    this.room.door.setOpen(0.6); check();
+    this.room.door.setOpen(0);
+    const regions = scene.children.filter((o) => o.isGroup).map((root) => ({ root }));
+    regions.push({ root: scene, shallow: true, cell: 2.5 });
+    const { before, after, dropped } = batchStatic(regions, { moved: (o) => changed.has(o) });
+    disposeUnused(scene, dropped);
+    if (import.meta.env.DEV) console.info(`[Zusammenfassen] ${before} Teile → ${after}, bewegt: ${changed.size}`);
+  }
+
+  // Lampe, Türschein, Glutlicht und Feuerschatten an oder aus (ihr Glühen bleibt sichtbar)
   setExtraLights(on) {
     for (const l of this.optionalLights) l.visible = on;
+    this.fireLight.castShadow = on;
+    this.renderer.shadowMap.needsUpdate = true;
+    this.placeTreeLight();
+  }
+
+  // Baumlicht am Baum oder, solange man ohne Flurlicht vor der geschlossenen Tür steht, im Flur
+  placeTreeLight() {
+    const l = this.treeLight, home = this.treeLightHome;
+    const inHall = (this.state === 'loading' || this.state === 'door') && !this.handLight.visible;
+    if (inHall) {
+      this.handLight.getWorldPosition(l.position);
+      this.scene.add(l);
+      l.color.copy(this.handLight.color);
+      l.intensity = 2.2;
+    } else if (l.parent !== home.parent) {
+      home.parent.add(l);
+      l.position.copy(home.pos);
+      l.color.copy(home.color);
+      l.intensity = home.intensity;
+    }
+  }
+
+  // Renderauflösung für die aktuelle Stufe und Fenstergröße
+  tierPixelRatio() {
+    return pixelRatioFor(this.tier, {
+      dpr: window.devicePixelRatio || 1, width: window.innerWidth, height: window.innerHeight, mobile: this.mobile,
+    });
   }
 
   // Shader für das Ziel übersetzen, in das wirklich gerendert wird (Puffer der Nachbearbeitung:
@@ -339,7 +401,6 @@ class App {
     for (const rt of [this.composer.renderTarget1, this.composer.renderTarget2]) {
       if (rt.samples !== q.msaa) { rt.samples = q.msaa; rt.dispose(); }
     }
-    this.pixelRatio = Math.min(window.devicePixelRatio || 1, q.maxPixelRatio);
     this.resize();
     if (import.meta.env.DEV) console.info('[Qualität]', name);
   }
@@ -366,6 +427,7 @@ class App {
     // Hochformat: weiterer vertikaler Blickwinkel, damit genug vom Raum sichtbar ist
     this.camera.fov = aspect < 1 ? clamp(lerp(66, 56, aspect), 54, 68) : clamp(56 - (aspect - 1) * 8, 44, 56);
     this.camera.updateProjectionMatrix();
+    this.pixelRatio = this.tierPixelRatio();
     this.renderer.setPixelRatio(this.pixelRatio);
     this.renderer.setSize(w, h, false);
     this.composer.setPixelRatio(this.pixelRatio);
@@ -555,6 +617,7 @@ class App {
   async enter() {
     if (this.state !== 'door') return;
     this.state = 'walking';
+    this.placeTreeLight();
     show(ui.intro, false);
     sound.doorLatch();
     await wait(0.35);
@@ -610,7 +673,21 @@ class App {
 
   closeDoor() {
     sound.doorCreak(1.6);
-    tween(1.8, (k) => this.room.door.setOpen(1 - k), ease.inOutCubic).then(() => sound.doorLatch());
+    tween(1.8, (k) => this.room.door.setOpen(1 - k), ease.inOutCubic).then(() => {
+      sound.doorLatch();
+      this.takeHallLight();
+    });
+  }
+
+  // Flurlicht als sanftes Licht „aus der Hand“ an die Kamera holen, nur beim Lesen hell
+  takeHallLight() {
+    const l = this.handLight;
+    if (l.parent === this.camera) return;
+    l.removeFromParent();
+    l.color.set(0xffc890);
+    l.intensity = 0;
+    l.position.set(0.12, 0.18, 0.05);
+    this.camera.add(l);
   }
 
   // ---------------------------------------------------------------- Umhergehen
@@ -957,8 +1034,13 @@ class App {
   setupInput() {
     const el = this.renderer.domElement;
     const ptr = { id: null, x: 0, y: 0, sx: 0, sy: 0, t: 0, moved: 0 };
+    // jede Berührung beendet sofort die Drosselung am Platz (siehe calmThrottled)
+    this.lastInput = -Infinity;
+    const touched = () => (this.lastInput = performance.now());
+    for (const type of ['pointerdown', 'pointermove', 'keydown', 'wheel']) window.addEventListener(type, touched, { passive: true, capture: true });
     el.addEventListener('pointerdown', (e) => {
       if (ptr.id !== null) return;
+      this.pointerHeld = true;
       ptr.id = e.pointerId; ptr.x = ptr.sx = e.clientX; ptr.y = ptr.sy = e.clientY; ptr.t = performance.now(); ptr.moved = 0;
       el.setPointerCapture?.(e.pointerId);
     });
@@ -979,11 +1061,12 @@ class App {
     const end = (e) => {
       if (e.pointerId !== ptr.id) return;
       ptr.id = null;
+      this.pointerHeld = false;
       const quick = performance.now() - ptr.t < 600;
       if (ptr.moved < 12 && quick) this.tap(e.clientX, e.clientY);
     };
     el.addEventListener('pointerup', end);
-    el.addEventListener('pointercancel', (e) => { if (e.pointerId === ptr.id) ptr.id = null; });
+    el.addEventListener('pointercancel', (e) => { if (e.pointerId === ptr.id) { ptr.id = null; this.pointerHeld = false; } });
     this.raycaster = new THREE.Raycaster();
 
     // Tastatur (PC): WASD/Pfeiltasten; am Platz steht man damit auch auf
@@ -1123,9 +1206,20 @@ class App {
     return (this.state === 'menu' || this.state === 'menu-direct') && ts - this.menuSince > 1300;
   }
 
+  // Handys und Tablets: am Platz oder im Sessel bewegt sich kaum etwas, solange niemand den
+  // Bildschirm berührt; dann reichen 30 Bilder/s und das Gerät bleibt kühler
+  // (Übergänge mit Animationen sind dann längst vorbei).
+  calmThrottled(ts) {
+    if (this.state !== this.calmState) { this.calmState = this.state; this.calmSince = ts; }
+    const calm = this.state === 'table' || this.state === 'cardOnTable' || this.state === 'armchair';
+    return this.mobile && calm && !this.pointerHeld && ts - this.calmSince > 1500 && ts - this.lastInput > 1500;
+  }
+
   frame(ts) {
-    const throttled = this.menuThrottled(ts);
-    if (!this.pacer.tick(ts, throttled ? 1000 / 15 : 0)) return;
+    const menu = this.menuThrottled(ts);
+    const throttled = menu || this.calmThrottled(ts);
+    if (!this.pacer.tick(ts, menu ? 1000 / 15 : throttled ? 1000 / 30 : 0)) return;
+    this.fpsMeter?.tick(ts, this);
     // Gedrosselte Bilder nicht als Ruckeln werten; danach kurz neu einschwingen lassen
     if (throttled !== !!this.wasThrottled) {
       this.wasThrottled = throttled;
@@ -1219,7 +1313,7 @@ class App {
       if (v.z > 1) { u.uHaze.value = 0; return; } // hinter der Kamera
       x0 = Math.min(x0, v.x); x1 = Math.max(x1, v.x); y0 = Math.min(y0, v.y); y1 = Math.max(y1, v.y);
     }
-    const onScreen = x1 > -1.2 && x0 < 1.2 && y1 > -1.2 && y0 < 1.2;
+    const onScreen = TIERS[this.tier].haze && x1 > -1.2 && x0 < 1.2 && y1 > -1.2 && y0 < 1.2;
     u.uHaze.value = onScreen ? Math.min(1, (this.roomK ?? 1) * 1.5) : 0;
     u.uHazeRect.value.set(x0 * 0.5 + 0.5, y0 * 0.5 + 0.5, x1 * 0.5 + 0.5, y1 * 0.5 + 0.5);
   }
@@ -1249,6 +1343,31 @@ function deviceInfo(renderer) {
     gpu = String(gl.getParameter(ext ? ext.UNMASKED_RENDERER_WEBGL : gl.RENDERER) || '');
   } catch { /* unbekannt */ }
   return { mobile, memory: nav.deviceMemory, cores: nav.hardwareConcurrency, gpu };
+}
+
+// Anzeige für ?fps: gerenderte Bilder/s, mittlere und längste Bildzeit, Stufe und Auflösung
+function createFpsMeter(gpu) {
+  const el = document.createElement('div');
+  el.style.cssText = 'position:fixed;left:6px;top:6px;z-index:9999;pointer-events:none;padding:4px 7px;'
+    + 'font:11px/1.35 ui-monospace,monospace;color:#ffe9c0;background:rgba(0,0,0,.6);border-radius:4px;white-space:pre';
+  document.body.appendChild(el);
+  let last = null, start = 0, frames = 0, worst = 0;
+  return {
+    tick(ts, app) {
+      if (last !== null) worst = Math.max(worst, ts - last);
+      else start = ts;
+      last = ts;
+      frames++;
+      if (ts - start < 500) return;
+      const span = ts - start;
+      const size = app.renderer.getDrawingBufferSize(new THREE.Vector2());
+      const fps = ((frames - 1) * 1000) / span;
+      el.textContent = `${fps.toFixed(0)} fps  Ø ${(span / (frames - 1)).toFixed(1)} ms  max ${worst.toFixed(0)} ms\n`
+        + `${app.tier}${app.governor ? '' : ' (fest)'}  ×${app.pixelRatio}  ${size.x}×${size.y}`
+        + `${app.wasThrottled ? '  gedrosselt' : ''}\n${gpu}`;
+      start = ts; frames = 1; worst = 0;
+    },
+  };
 }
 
 // kürzeste Winkeldifferenz von a nach b

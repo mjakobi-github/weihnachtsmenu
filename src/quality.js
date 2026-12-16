@@ -4,20 +4,36 @@
 export const TIER_ORDER = ['low', 'mid', 'high'];
 
 export const TIERS = {
-  // maxPixelRatio: Obergrenze der Renderauflösung, msaa: Kantenglättung,
-  // shadowFlicker: Feuerschatten bewegt sich, extraLights: Lampe, Türschein und Kerzenschein an Anrichte und Pianino als echte Lichter
-  high: { maxPixelRatio: 2, msaa: 4, shadowFlicker: true, extraLights: true },
-  mid: { maxPixelRatio: 1.5, msaa: 4, shadowFlicker: false, extraLights: true },
-  low: { maxPixelRatio: 1, msaa: 2, shadowFlicker: false, extraLights: false },
+  // maxPixelRatio: Obergrenze der Renderauflösung, maxPixels: Obergrenze der gerenderten Bildpunkte
+  // (große Tablets), msaa: Kantenglättung, bloomScale: Rechengröße des Leuchtens relativ zur CSS-Größe,
+  // shadowFlicker: Feuerschatten bewegt sich, extraLights: Feuerschatten, Glutlicht, Lampe, Türschein
+  // und Kerzenschein an Anrichte und Pianino als echte Lichter, haze: Hitzeflimmern über dem Feuer
+  high: { maxPixelRatio: 2, maxPixels: Infinity, msaa: 4, bloomScale: 2, shadowFlicker: true, extraLights: true, haze: true },
+  mid: { maxPixelRatio: 1.5, maxPixels: Infinity, msaa: 4, bloomScale: 2, shadowFlicker: false, extraLights: true, haze: true },
+  low: { maxPixelRatio: 1, maxPixels: 400_000, msaa: 0, bloomScale: 1, shadowFlicker: false, extraLights: false, haze: false },
 };
+
+// Auf Handys und Tablets höchstens 1,5-fache Auflösung: bei 2× und mehr ist der Unterschied
+// auf dem kleinen Bildschirm kaum zu sehen, das Gerät wird aber deutlich wärmer.
+export const MOBILE_MAX_PIXEL_RATIO = 1.5;
 
 const WEAK_GPU = /mali-[4t]|mali-g(31|51|52|57)\b|adreno\D*[3-5]\d\d\b|adreno\D*6[01]\d\b|powervr|swiftshader|llvmpipe|software/i;
 
+// Renderauflösung für eine Stufe: Gerätewert, gedeckelt durch Stufe, Handy-Grenze und Bildpunktzahl
+export function pixelRatioFor(tier, { dpr = 1, width = 1, height = 1, mobile = false } = {}) {
+  const q = TIERS[tier];
+  let pr = Math.min(dpr, q.maxPixelRatio, mobile ? MOBILE_MAX_PIXEL_RATIO : Infinity);
+  const px = width * height * pr * pr;
+  if (px > q.maxPixels) pr *= Math.sqrt(q.maxPixels / px);
+  return Math.floor(pr * 100 + 1e-6) / 100;
+}
+
 // Größe, die dem Leuchten (UnrealBloomPass, rechnet intern halb so groß) übergeben wird.
-// Immer wie bei Auflösung 2×, egal welche Stufe: in kleinerer Auflösung springt der Schein
-// kleiner, heller Lichter bei Bewegung sichtbar von Raster zu Raster (Flackern).
-export function bloomSize(bufferWidth, bufferHeight, pixelRatio) {
-  const k = 2 / pixelRatio;
+// Unabhängig von der Auflösung immer im selben Verhältnis zur CSS-Größe (scale = 2 wie bei
+// Auflösung 2×): in kleinerer Auflösung springt der Schein kleiner, heller Lichter bei Bewegung
+// sichtbar von Raster zu Raster (Flackern). Nur die niedrige Stufe nimmt das für die Leistung hin.
+export function bloomSize(bufferWidth, bufferHeight, pixelRatio, scale = 2) {
+  const k = scale / pixelRatio;
   return [Math.max(2, Math.round(bufferWidth * k)), Math.max(2, Math.round(bufferHeight * k))];
 }
 

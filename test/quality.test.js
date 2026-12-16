@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { QualityGovernor, FramePacer, guessTier, forcedTier, bloomSize } from '../src/quality.js';
+import { QualityGovernor, FramePacer, guessTier, forcedTier, bloomSize, pixelRatioFor } from '../src/quality.js';
 
 // n Sekunden lang Bilder mit fester Dauer einspeisen; liefert alle Stufenwechsel
 function run(g, seconds, dt) {
@@ -76,6 +76,26 @@ test('Leuchten rechnet unabhängig von der Auflösungsstufe immer gleich groß',
   for (const pr of [1, 1.5, 2]) {
     assert.deepEqual(bloomSize(400 * pr, 860 * pr, pr), [800, 1720]);
   }
+});
+
+test('Leuchten in der niedrigen Stufe halb so groß', () => {
+  assert.deepEqual(bloomSize(1000, 600, 1, 1), [1000, 600]);
+  assert.deepEqual(bloomSize(800, 480, 0.8, 1), [1000, 600]);
+});
+
+test('Auflösung: Handys und Tablets höchstens 1,5×, Desktop bis 2×', () => {
+  assert.equal(pixelRatioFor('high', { dpr: 3, width: 412, height: 915, mobile: true }), 1.5);
+  assert.equal(pixelRatioFor('high', { dpr: 3, width: 412, height: 915, mobile: false }), 2);
+  assert.equal(pixelRatioFor('mid', { dpr: 1, width: 1920, height: 1080 }), 1);
+});
+
+test('Auflösung: niedrige Stufe begrenzt die Bildpunkte großer Tablets', () => {
+  // Tablet quer: 1138×543 CSS-Pixel (Tab S5e mit Browserleisten)
+  const pr = pixelRatioFor('low', { dpr: 2.25, width: 1138, height: 543, mobile: true });
+  assert.ok(pr < 1 && pr > 0.75, String(pr));
+  assert.ok(1138 * 543 * pr * pr <= 400_000);
+  // Handy im Hochformat bleibt bei 1×
+  assert.equal(pixelRatioFor('low', { dpr: 2.6, width: 412, height: 915, mobile: true }), 1);
 });
 
 // Bildschirm mit hz Hertz für n Sekunden simulieren; liefert die gerenderten Bilder pro Sekunde

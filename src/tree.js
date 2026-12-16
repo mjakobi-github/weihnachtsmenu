@@ -268,5 +268,5 @@ export function buildTree({ scene, pixelRatio, glowTex, position = new THREE.Vec
     group.add(g);
   }
 
-  return { group, updaters, pixelRatioTargets: [treeLights.material] };
+  return { group, updaters, light: treeLight, pixelRatioTargets: [treeLights.material] };
 }

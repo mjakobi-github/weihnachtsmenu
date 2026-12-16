@@ -287,7 +287,8 @@ export function buildRoom(ctx) {
   updaters.push((dt, t) => {
     flickerT += dt;
     const f = 0.82 + 0.1 * Math.sin(t * 9.1) * Math.sin(t * 3.3 + 1.2) + 0.08 * Math.sin(t * 23.7 + Math.sin(t * 5.1));
-    fireLight.intensity = 19 * f;
+    // ohne Glutlicht (niedrige Stufe) trägt das Feuerlicht dessen Anteil mit
+    fireLight.intensity = (fireFill.visible ? 19 : 22) * f;
     fireFill.intensity = 4.5 * f;
     logMat.emissiveIntensity = 1.3 + 0.45 * Math.sin(t * 1.7) * Math.sin(t * 0.9 + 2.0) + 0.2 * f;
     fireGlow.material.opacity = 0.2 + 0.08 * f;
@@ -335,6 +336,7 @@ export function buildRoom(ctx) {
   };
   const hourHand = clockHand(0.038, 0.0055, 0.065);
   const minuteHand = clockHand(0.058, 0.0035, 0.068);
+  hourHand.userData.dynamic = minuteHand.userData.dynamic = true; // drehen sich (nicht zusammenfassen)
   const hub = new THREE.Mesh(new THREE.CylinderGeometry(0.005, 0.005, 0.004, 12), brassMat);
   hub.rotation.x = Math.PI / 2;
   hub.position.set(0, 0.2, 0.07);
@@ -837,8 +839,10 @@ export function buildRoom(ctx) {
     pixelRatioTargets: [embers.material, snow.material, lights.material, dust.material, table.lights.material],
     glowTex,
     fireLight,
-    // kleine Nebenlichter, die in der niedrigen Qualitätsstufe abgeschaltet werden (ihr Glühen bleibt)
-    optionalLights: [lampLight, hall.doorGlow, sideboardLight, pianoLight],
+    hallLight: hall.hallLight,
+    // Nebenlichter, die in der niedrigen Qualitätsstufe abgeschaltet werden (ihr Glühen bleibt);
+    // das Flurlicht vertritt dann das Baumlicht (main.js)
+    optionalLights: [fireFill, lampLight, hall.doorGlow, sideboardLight, pianoLight, hall.hallLight],
     tableTopY: TABLE.h + 0.0015,
     // Fenstermitte (für den Blicktest) und der Start des Schlittenflugs
     windowCenter: new THREE.Vector3(ROOM.w / 2, winCenterY, winCenterZ),
@@ -1023,6 +1027,8 @@ function buildDoor({ woodMat, woodDarkMat, brassMat }) {
   spill.position.set(0, 0.004, 0.2);
   group.add(spill);
 
+  // Türblatt schwingt, Lichtspalt und Schein ändern sich: nicht zusammenfassen
+  for (const o of [hinge, gap, spill, keyhole]) o.userData.dynamic = true;
   return {
     group, hinge, leaf, gap, spill, keyhole,
     setOpen(k) {
@@ -1096,13 +1102,14 @@ function buildHallway({ wallMat, floorMat, woodDarkMat, brassMat, candleMat }) {
   hallLight.position.set(0, 1.95, z0 + 1.0);
   group.add(hallLight);
   updaters.push((dt, t) => {
+    if (hallLight.parent !== group) return; // dient drinnen als Handlicht (main.js)
     hallLight.intensity = 2.2 * (0.92 + 0.08 * Math.sin(t * 11.0) * Math.sin(t * 4.3));
   });
   // Licht aus dem Raum, das durch Oberlicht und Spalt fällt
   const doorGlow = new THREE.PointLight(0xff9040, 0.9, 0, 2);
   doorGlow.position.set(0, 2.5, z0 + 0.4);
   group.add(doorGlow);
-  return { group, updaters, doorGlow };
+  return { group, updaters, doorGlow, hallLight };
 }
 
 function buildTable({ woodMat, brassMat, goldMat, candleMat, glowTex, guestName }) {
