@@ -19,7 +19,7 @@ import { resolveMenu } from './menuSource.js';
 import { buildMenuCardHTML } from './menuCard.js';
 import EXAMPLE_MENU from '../public/menu.json';
 import * as T from './textures.js';
-import { buildRoom, TABLE, DOOR, FIREPLACE, ROOM } from './room.js';
+import { buildRoom, TABLE, DOOR, FIREPLACE, ROOM, ARMCHAIR } from './room.js';
 import { setupFireShadows, bakeContactShadow, captureRoomEnvironment } from './lighting.js';
 import { buildTree } from './tree.js';
 import { buildEnvelope, ENV, CARD } from './envelope.js';
@@ -27,7 +27,7 @@ import { shaderTime, FinishShader } from './effects.js';
 import { SoundScape } from './audio.js';
 import { tween, wait, updateTweens, ease, clamp, damp, lerp } from './util.js';
 import { TIERS, QualityGovernor, FramePacer, guessTier, forcedTier, bloomSize } from './quality.js';
-import { WALK, STAND, PIANO_STAND, move as moveWalk, stepToward, pickFloor, findPath, prepareWalk } from './walk.js';
+import { WALK, STAND, PIANO_STAND, ARMCHAIR_STAND, move as moveWalk, stepToward, pickFloor, findPath, prepareWalk } from './walk.js';
 import { createKeyboard } from './keyboard.js';
 
 // ============================================================================ Gast und Menü
@@ -373,6 +373,7 @@ class App {
     for (const m of this.pixelRatioTargets) m.uniforms.uPixelRatio.value = this.pixelRatio;
     if (this.state === 'table' || this.state === 'cardOnTable') this.computeSeat();
     if (this.state === 'piano') this.pianoPose = this.computePianoSeat();
+    if (this.state === 'armchair') this.chairPose = this.computeArmchairSeat();
   }
 
   // Sitzposition am Tisch; Neigung so, dass der Umschlag im unteren Bilddrittel liegt
@@ -739,15 +740,81 @@ class App {
     this.state = 'roaming';
   }
 
-  // Ist der Tipp aufs Pianino (oder die Bank) gegangen und nicht auf etwas davor?
-  tappedPiano(floorHit) {
-    const hit = this.raycaster.intersectObject(this.piano.group, true)[0];
+  // ---------------------------------------------------------------- Ohrensessel
+  // Sitzplatz im Ohrensessel: Blick in den Raum, leicht zur Kaminseite gewandt
+  computeArmchairSeat() {
+    const g = this.room.armchair;
+    g.updateMatrixWorld();
+    const pos = g.localToWorld(new THREE.Vector3(0, 1.1, 0.12));
+    const look = {};
+    this.setLookAt(look, pos, g.localToWorld(new THREE.Vector3(-0.6, 0.85, 1.6)));
+    return { pos, yaw: look.yaw, pitch: look.pitch };
+  }
+
+  async sitInArmchair() {
+    if (this.state !== 'roaming') return;
+    this.state = 'toArmchair';
+    this.chairHinted = true;
+    clearTimeout(this.roamHintTimer);
+    setHint('');
+    this.clearWalkTarget();
+    this.walkMarker.visible = false;
+    const seat = this.computeArmchairSeat();
+    const p = this.cam.pos;
+    const pts = [p.clone()];
+    if (Math.hypot(p.x - ARMCHAIR_STAND.x, p.z - ARMCHAIR_STAND.z) > 0.3) {
+      for (const w of findPath(p.x, p.z, ARMCHAIR_STAND.x, ARMCHAIR_STAND.z)) pts.push(new THREE.Vector3(w.x, WALK.eye, w.z));
+    }
+    // vor den Sessel treten, umdrehen und hineinsinken
+    const front = this.room.armchair.localToWorld(new THREE.Vector3(0, 0, 0.75));
+    pts.push(new THREE.Vector3(front.x, 1.5, front.z), seat.pos.clone());
+    await this.walkAlong(pts, seat.yaw, seat.pitch);
+    this.chairPose = seat;
+    this.look.yaw = this.look.tYaw = this.look.pitch = this.look.tPitch = 0;
+    this.state = 'armchair';
+    const coarse = window.matchMedia?.('(pointer: coarse)').matches;
+    if (coarse) setHint('Am Feuer ausruhen', 'zum Umsehen wischen');
+    else setHint('Am Feuer ausruhen', 'Maus ziehen zum Umsehen · Esc oder W A S D zum Aufstehen');
+    clearTimeout(this.roamHintTimer);
+    this.roamHintTimer = setTimeout(() => { if (this.state === 'armchair') setHint(''); }, 6000);
+  }
+
+  async leaveArmchair() {
+    if (this.state !== 'armchair') return;
+    this.state = 'leavingArmchair';
+    clearTimeout(this.roamHintTimer);
+    setHint('');
+    this.cam.yaw += this.look.yaw;
+    this.cam.pitch += this.look.pitch;
+    this.look.yaw = this.look.tYaw = this.look.pitch = this.look.tPitch = 0;
+    const from = this.cam.pos.clone();
+    const to = new THREE.Vector3(ARMCHAIR_STAND.x, WALK.eye, ARMCHAIR_STAND.z);
+    const y0 = this.cam.yaw, p0 = this.cam.pitch;
+    // beim Aufstehen zum Raum hin drehen
+    const look = {};
+    this.setLookAt(look, to, new THREE.Vector3(TABLE.x, WALK.eye, TABLE.z));
+    const dy = Math.atan2(Math.sin(look.yaw - y0), Math.cos(look.yaw - y0)) * 0.85;
+    sound.footstep();
+    await tween(1.3, (k) => {
+      this.cam.pos.lerpVectors(from, to, k);
+      this.cam.pos.y += Math.sin(k * Math.PI) * 0.05;
+      this.cam.yaw = y0 + dy * k;
+      this.cam.pitch = lerp(p0, -0.12, k);
+    }, ease.inOutCubic);
+    sound.footstep();
+    Object.assign(this.roam, { tYaw: this.cam.yaw, tPitch: this.cam.pitch, target: null, path: [], speed: 0 });
+    this.state = 'roaming';
+  }
+
+  // Ist der Tipp auf dieses Möbel gegangen und nicht auf etwas davor?
+  tappedObject(obj, floorHit) {
+    const hit = this.raycaster.intersectObject(obj, true)[0];
     if (!hit) return false;
     if (!floorHit?.obstacle) return true;
     const o = this.raycaster.ray.origin;
     const dFloor = Math.hypot(floorHit.x - o.x, floorHit.z - o.z);
-    const dPiano = Math.hypot(hit.point.x - o.x, hit.point.z - o.z);
-    return dPiano < dFloor + 0.9;
+    const dObj = Math.hypot(hit.point.x - o.x, hit.point.z - o.z);
+    return dObj < dFloor + 0.9;
   }
 
   // Gang entlang von Wegpunkten (Schritte, Kopfwippen, Blick in Gehrichtung); am Ende auf eine Blickrichtung einschwenken
@@ -856,6 +923,14 @@ class App {
       this.roamHintTimer = setTimeout(() => { if (this.state === 'roaming') setHint(''); }, 6000);
     }
 
+    if (!this.chairHinted && Math.hypot(p.x - ARMCHAIR_STAND.x, p.z - ARMCHAIR_STAND.z) < 1.2) {
+      this.chairHinted = true;
+      const coarse = window.matchMedia?.('(pointer: coarse)').matches;
+      setHint(coarse ? 'Den Sessel antippen, um am Feuer Platz zu nehmen' : 'Auf den Sessel klicken, um am Feuer Platz zu nehmen');
+      clearTimeout(this.roamHintTimer);
+      this.roamHintTimer = setTimeout(() => { if (this.state === 'roaming') setHint(''); }, 6000);
+    }
+
     // Zielmarke: pulsiert, verblasst nach dem Ankommen
     const m = this.walkMarker;
     if (m.visible) {
@@ -871,7 +946,7 @@ class App {
 
   // Knopf oben links: „aufstehen“ am Platz, „zurück zum Platz“ beim Umhergehen
   syncWalkButton() {
-    const mode = this.state === 'table' || this.state === 'cardOnTable' || this.state === 'piano' ? 'stand' : this.state === 'roaming' ? 'seat' : '';
+    const mode = this.state === 'table' || this.state === 'cardOnTable' || this.state === 'piano' || this.state === 'armchair' ? 'stand' : this.state === 'roaming' ? 'seat' : '';
     if (mode === this.walkBtnMode) return;
     this.walkBtnMode = mode;
     if (mode) ui.walk.textContent = mode === 'stand' ? 'Aufstehen' : 'Zurück zum Platz';
@@ -893,7 +968,7 @@ class App {
       ptr.x = e.clientX; ptr.y = e.clientY;
       ptr.moved += Math.abs(dx) + Math.abs(dy);
       const k = 2.2 / Math.max(window.innerHeight, window.innerWidth);
-      if (this.state === 'table' || this.state === 'cardOnTable' || this.state === 'piano') {
+      if (this.state === 'table' || this.state === 'cardOnTable' || this.state === 'piano' || this.state === 'armchair') {
         this.look.tYaw = clamp(this.look.tYaw + dx * k * 1.4, -1.2, 1.2);
         this.look.tPitch = clamp(this.look.tPitch + dy * k, -0.35, 0.55);
       } else if (this.state === 'roaming') {
@@ -915,13 +990,15 @@ class App {
     const MOVE_KEYS = ['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'];
     window.addEventListener('keydown', (e) => {
       if (e.code === 'Escape' && this.state === 'piano') { this.leavePiano(); return; }
+      if (e.code === 'Escape' && this.state === 'armchair') { this.leaveArmchair(); return; }
       if (!MOVE_KEYS.includes(e.code) || e.metaKey || e.ctrlKey || e.altKey) return;
       if (e.target instanceof HTMLElement && e.target.closest('input, textarea, select, .menu-screen')) return;
       if (this.state === 'table' || this.state === 'cardOnTable') {
         if (e.code === 'ArrowLeft' || e.code === 'ArrowRight') return; // am Platz nur umsehen per Maus
         this.standUp();
       }
-      if (this.state !== 'roaming' && this.state !== 'standing') return;
+      if (this.state === 'armchair') this.leaveArmchair();
+      if (this.state !== 'roaming' && this.state !== 'standing' && this.state !== 'leavingArmchair') return;
       e.preventDefault();
       this.keys.add(e.code);
     });
@@ -947,7 +1024,8 @@ class App {
       if (this.raycaster.intersectObject(letter, true).length) { this.returnToSeat(); return; }
       // sonst: angetippten Boden (oder Fuß des angetippten Möbels) ansteuern; das Pianino lädt zum Spielen ein
       const hit = pickFloor(this.raycaster.ray.origin, this.raycaster.ray.direction);
-      if (this.tappedPiano(hit)) { this.sitAtPiano(); return; }
+      if (this.tappedObject(this.piano.group, hit)) { this.sitAtPiano(); return; }
+      if (this.tappedObject(this.room.armchair, hit)) { this.sitInArmchair(); return; }
       if (hit) this.setWalkTarget(hit.x, hit.z);
     }
   }
@@ -1017,6 +1095,7 @@ class App {
     ui.walk.addEventListener('click', () => {
       if (this.state === 'roaming') this.returnToSeat();
       else if (this.state === 'piano') this.leavePiano();
+      else if (this.state === 'armchair') this.leaveArmchair();
       else this.standUp();
     });
     ui.sound.addEventListener('click', () => {
@@ -1078,6 +1157,10 @@ class App {
       this.cam.pos.copy(this.pianoPose.pos);
       this.cam.yaw = this.pianoPose.yaw;
       this.cam.pitch = this.pianoPose.pitch + Math.sin(t * 0.5) * 0.003;
+    } else if (this.state === 'armchair') {
+      this.cam.pos.copy(this.chairPose.pos);
+      this.cam.yaw = this.chairPose.yaw;
+      this.cam.pitch = this.chairPose.pitch + Math.sin(t * 0.4) * 0.004;
     } else if (this.state === 'roaming') {
       this.updateRoam(dt, t);
     }

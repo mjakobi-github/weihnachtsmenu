@@ -22,6 +22,8 @@ export const TABLE = { x: 0, z: 0.9, r: 0.78, h: 0.76 };
 export const FIREPLACE = { z: -5 };
 // Pianino mit dem Rücken an der Südwand rechts neben der Tür (Mitte der Gehäusebreite), Anrichte an der Westwand
 export const PIANO_AT = { x: 2.2, z: 4.94 };
+// Ohrensessel rechts vom Kamin, zum Raum gedreht (yaw: Drehung um y, Sitzfläche zeigt nach (sin, cos))
+export const ARMCHAIR = { x: 1.85, z: -3.3, yaw: -0.85 };
 export const SIDEBOARD_AT = { z: 2.6 };
 
 
@@ -717,8 +719,8 @@ export function buildRoom(ctx) {
 
   // --------------------------------------------------------------- Ohrensessel rechts vom Kamin
   const chair = wingChair(velvetMat, woodMat, brassMat);
-  chair.position.set(1.85, 0, -3.3);
-  chair.rotation.y = -0.85;
+  chair.position.set(ARMCHAIR.x, 0, ARMCHAIR.z);
+  chair.rotation.y = ARMCHAIR.yaw;
   scene.add(chair);
   // Beistelltisch mit Buch und Lampe
   const side = new THREE.Group();
@@ -830,6 +832,7 @@ export function buildRoom(ctx) {
     door,
     table,
     piano,
+    armchair: chair,
     candles,
     pixelRatioTargets: [embers.material, snow.material, lights.material, dust.material, table.lights.material],
     glowTex,
