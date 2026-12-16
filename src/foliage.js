@@ -79,37 +79,68 @@ export function sprigMaterial({ snowy = false, emissive = 0x000000, emissiveInte
   });
 }
 
-// Verschneite Tanne für draußen
-export function snowyFir({ height = 3, radius = 1.1, count = 900, seed = 1 } = {}) {
+// Verschneite Tanne für draußen: Etagen aus hängenden Astkränzen um einen dunklen Stamm.
+// Jede Etage ist ein gewellter Schirm (ein Buckel je Ast, Astspitzen hängen tiefer),
+// oben mit Schnee, von unten gesehen dunkle Nadeln. Alle Etagen in einem Mesh.
+let firTierTex = null;
+export function snowyFir({ height = 3, radius = 1.1, seed = 1, tint = 0x8b9bbb } = {}) {
   const rnd = mulberry32(seed * 977 + 3);
   const g = new THREE.Group();
-  const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.09, height * 0.3, 8), new THREE.MeshBasicMaterial({ color: 0x07090d }));
-  trunk.position.y = height * 0.15;
+  const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.1, height * 0.5, 8), new THREE.MeshBasicMaterial({ color: 0x07090d }));
+  trunk.position.y = height * 0.25;
   g.add(trunk);
-  const core = new THREE.Mesh(new THREE.ConeGeometry(radius * 0.7, height * 0.85, 12, 1),
-    new THREE.MeshBasicMaterial({ color: 0x05080b }));
-  core.position.y = height * 0.15 + height * 0.85 / 2;
-  g.add(core);
-  const geo = sprigGeometry(0.5, 0.26);
-  const mesh = new THREE.InstancedMesh(geo, sprigMaterial({ snowy: true, unlit: true, color: 0x7f8fae }), count);
-  const m = new THREE.Matrix4(), q = new THREE.Quaternion(), s = new THREE.Vector3(), p = new THREE.Vector3();
-  const dir = new THREE.Vector3(), col = new THREE.Color();
-  const h0 = height * 0.18;
-  for (let i = 0; i < count; i++) {
-    const h = h0 + Math.pow(rnd(), 1.2) * (height - h0);
-    const R = radius * Math.pow(1 - (h - h0) / (height - h0), 0.95) + 0.05;
-    const a = rnd() * Math.PI * 2;
-    const rr = R * (0.4 + 0.6 * Math.sqrt(rnd()));
-    p.set(Math.cos(a) * rr, h, Math.sin(a) * rr);
-    dir.set(Math.cos(a), -0.35 - rnd() * 0.3, Math.sin(a)).normalize();
-    orientSprig(q, dir, (rnd() - 0.5) * 0.6);
-    const sc = (0.6 + rnd() * 0.5) * (0.5 + R / radius);
-    s.set(sc, sc, sc);
-    m.compose(p, q, s);
-    mesh.setMatrixAt(i, m);
-    col.setScalar(0.5 + rnd() * 0.5);
-    mesh.setColorAt(i, col);
+  const pos = [], uv = [], idx = [];
+  const NS = 40, NR = 6;
+  const h0 = height * 0.14;
+  const tiers = Math.round(height / 0.24);
+  for (let i = 0; i < tiers; i++) {
+    const t = i / (tiers - 1); // 0 unten, 1 Spitze
+    const yTop = h0 + Math.pow(t, 0.92) * (height - h0) * 0.93 + (rnd() - 0.5) * 0.04;
+    const R = radius * Math.pow(1 - t, 0.85) * (0.9 + rnd() * 0.2) + 0.1;
+    const nb = Math.max(4, Math.round(5 + (1 - t) * 3 + rnd()));
+    const phase = rnd() * Math.PI * 2;
+    const droop = 0.42 + (1 - t) * 0.3;
+    const wob = [rnd() * 6, rnd() * 6];
+    const base = pos.length / 3;
+    for (let j = 0; j <= NR; j++) {
+      const s = 0.06 + 0.94 * (j / NR);
+      for (let k = 0; k <= NS; k++) {
+        const a = phase + (k / NS) * Math.PI * 2;
+        const bump = Math.pow(0.5 + 0.5 * Math.cos(nb * (a - phase)), 1.6); // 1 über dem Ast, 0 dazwischen
+        const irregular = 0.9 + 0.1 * Math.sin(a * 3 + wob[0]) + 0.06 * Math.sin(a * 5 + wob[1]);
+        const rr = R * s * (0.74 + 0.26 * bump) * irregular;
+        const y = yTop - R * (0.18 * s + droop * s * s * (0.55 + 0.45 * bump));
+        pos.push(Math.cos(a) * rr, y, Math.sin(a) * rr);
+        uv.push(((a - phase) / (Math.PI * 2)) * nb + 0.5, 1 - s);
+      }
+    }
+    for (let j = 0; j < NR; j++) {
+      for (let k = 0; k < NS; k++) {
+        const a = base + j * (NS + 1) + k, b = a + NS + 1;
+        // Vorderseite zeigt nach oben/außen
+        idx.push(a, a + 1, b, b, a + 1, b + 1);
+      }
+    }
   }
-  g.add(mesh);
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  geo.setIndex(idx);
+  if (!firTierTex) {
+    firTierTex = T.toTexture(T.firTierCanvas());
+    firTierTex.wrapS = THREE.RepeatWrapping;
+  }
+  // nur Mondlicht-Farbton; Unterseiten zeigen die dunklen Nadeln statt Schnee
+  const mat = new THREE.MeshBasicMaterial({ map: firTierTex, color: tint, side: THREE.DoubleSide, alphaTest: 0.4, alphaToCoverage: true });
+  mat.onBeforeCompile = (sh) => {
+    sh.fragmentShader = sh.fragmentShader.replace('#include <map_fragment>',
+      '#include <map_fragment>\n  if (!gl_FrontFacing) diffuseColor.rgb = vec3(0.045, 0.07, 0.06) * (0.6 + 0.4 * vMapUv.y);');
+  };
+  const crown = new THREE.Mesh(geo, mat);
+  g.add(crown);
+  // Spitze
+  const tip = new THREE.Mesh(new THREE.ConeGeometry(0.05, height * 0.09, 6), new THREE.MeshBasicMaterial({ color: 0x0b140f }));
+  tip.position.y = height * 0.985;
+  g.add(tip);
   return g;
 }

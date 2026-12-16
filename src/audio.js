@@ -217,6 +217,50 @@ export class SoundScape {
     this.fireMuffle.frequency.setTargetAtTime(500 + doorOpen * 11000, this.ctx.currentTime, 0.15);
   }
 
+  // ------------------------------------------------------------------ Schlittenglöckchen
+  // Leises Schellengeläut von draußen, gedämpft durch das Fenster, im Trab-Rhythmus.
+  sleighBells(pos, duration = 30) {
+    if (!this.ctx) return;
+    const ctx = this.ctx, t0 = ctx.currentTime + 0.1, end = t0 + duration;
+    const bus = ctx.createGain();
+    bus.gain.setValueAtTime(0, t0);
+    bus.gain.linearRampToValueAtTime(0.2, t0 + duration * 0.35);
+    bus.gain.setValueAtTime(0.2, t0 + duration * 0.55);
+    bus.gain.linearRampToValueAtTime(0, end);
+    const glass = ctx.createBiquadFilter();
+    glass.type = 'lowpass'; glass.frequency.value = 3800; glass.Q.value = 0.5;
+    bus.connect(glass).connect(this.makePanner([pos.x, pos.y, pos.z], 3)).connect(this.master);
+    const bell = (t, f, gain) => {
+      const g = ctx.createGain();
+      const len = 0.12 + Math.random() * 0.14;
+      g.gain.setValueAtTime(0, t);
+      g.gain.linearRampToValueAtTime(gain, t + 0.002);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + len);
+      g.connect(bus);
+      for (const [ratio, amp] of [[1, 1], [2.76, 0.35]]) {
+        const o = ctx.createOscillator();
+        o.frequency.value = f * ratio;
+        const og = ctx.createGain(); og.gain.value = amp;
+        o.connect(og).connect(g);
+        o.start(t); o.stop(t + len + 0.02);
+      }
+    };
+    // Geläut in Häppchen vorausplanen statt alles auf einmal
+    let next = t0;
+    const plan = () => {
+      const until = Math.min(end, ctx.currentTime + 1.2);
+      for (; next < until; next += 0.36 + (Math.random() - 0.5) * 0.06) {
+        const n = 3 + Math.floor(Math.random() * 4);
+        for (let i = 0; i < n; i++) {
+          const f = [2950, 3420, 3980, 4650][Math.floor(Math.random() * 4)] * (0.98 + Math.random() * 0.04);
+          bell(next + Math.random() * 0.05, f, 0.04 + Math.random() * 0.05);
+        }
+      }
+      if (next < end) setTimeout(plan, 500);
+    };
+    plan();
+  }
+
   // ------------------------------------------------------------------ Tür
   doorLatch() {
     if (!this.ctx) return;

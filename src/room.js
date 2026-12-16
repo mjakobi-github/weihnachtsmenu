@@ -394,17 +394,109 @@ export function buildRoom(ctx) {
   glass.renderOrder = 3;
   scene.add(glass);
   // Nachtlandschaft draußen
-  const night = new THREE.Mesh(new THREE.PlaneGeometry(9, 9), new THREE.MeshBasicMaterial({ map: T.toTexture(T.nightCanvas()), fog: false }));
+  // 16 m breit, damit auch schräge Blicke durchs Fenster nie am Rand vorbeigehen; das quadratische Bild (9 m)
+  // setzt sich zu den Seiten gespiegelt fort, Mond und Haus bleiben dabei außer Sicht
+  const nightW = 16;
+  const nightGeo = new THREE.PlaneGeometry(nightW, 9);
+  const nuv = nightGeo.attributes.uv;
+  for (let i = 0; i < nuv.count; i++) nuv.setX(i, (nuv.getX(i) - 0.5) * (nightW / 9) + 0.5);
+  const nightTex = T.toTexture(T.nightCanvas());
+  nightTex.wrapS = THREE.MirroredRepeatWrapping;
+  const night = new THREE.Mesh(nightGeo, new THREE.MeshBasicMaterial({ map: nightTex, fog: false }));
   night.rotation.y = -Math.PI / 2;
   night.position.set(ROOM.w / 2 + 4.5, winCenterY + 0.8, winCenterZ);
   scene.add(night);
-  // Echte Tannen vor dem Fenster (verschieben sich beim Umsehen gegen den Hintergrund)
-  for (const [x, z, h, r, seed] of [[5.5, -3.6, 3.6, 1.1, 1], [6.6, -0.5, 4.2, 1.3, 2], [7.4, -2.4, 3.2, 1.0, 3]]) {
-    const f = snowyFir({ height: h, radius: r, count: 700, seed });
+  // Echte Tannen vor dem Fenster (verschieben sich beim Umsehen gegen den Hintergrund).
+  // Sie rahmen den Ausblick seitlich ein; über der Mitte bleibt der Himmel frei.
+  for (const [x, z, h, r, seed] of [[5.5, -4.1, 4.3, 1.25, 1], [5.3, 0.15, 4.6, 1.35, 2], [7.6, -3.3, 2.7, 0.85, 3], [7.7, -0.3, 3.1, 0.95, 4]]) {
+    const f = snowyFir({ height: h, radius: r, seed });
     f.position.set(x, -0.6, z);
     f.rotation.y = seed;
     scene.add(f);
   }
+  // Rentierschlitten: fliegt einmal langsam vor dem Nachthimmel vorbei (gestartet von main.js),
+  // hinter sich eine feine goldene Funkenspur
+  const sleighW = 2.3;
+  const sleigh = new THREE.Mesh(new THREE.PlaneGeometry(sleighW, sleighW / 4),
+    new THREE.MeshBasicMaterial({ map: T.toTexture(T.sleighCanvas()), transparent: true, depthWrite: false, fog: false }));
+  sleigh.rotation.y = -Math.PI / 2;
+  sleigh.visible = false;
+  const SPARKS = 90, sparkLife = 2.6;
+  const sparkPos = new Float32Array(SPARKS * 3), sparkCol = new Float32Array(SPARKS * 3);
+  const sparkVel = new Float32Array(SPARKS * 3), sparkAge = new Float32Array(SPARKS).fill(sparkLife);
+  const sparkGeo = new THREE.BufferGeometry();
+  sparkGeo.setAttribute('position', new THREE.BufferAttribute(sparkPos, 3));
+  sparkGeo.setAttribute('color', new THREE.BufferAttribute(sparkCol, 3));
+  const sparks = new THREE.Points(sparkGeo, new THREE.PointsMaterial({
+    map: glowTex, size: 0.09, vertexColors: true, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: false,
+  }));
+  sparks.frustumCulled = false;
+  sparks.visible = false;
+  for (const o of [sleigh, sparks]) { o.userData.noShadow = true; o.userData.noContact = true; scene.add(o); }
+  const SKY_X = ROOM.w / 2 + 4.25; // knapp vor dem Nachtbild
+  // Über die ganze Breite des Nachtbilds bis hinter seinen rechten Rand: endet nie mitten im Blickfeld
+  const SKY_END = winCenterZ + nightW / 2 + sleighW / 2 + 0.2;
+  const flight = { on: false, z: 0, z0: 0, y0: 0, slope: 0, speed: 0, emit: 0, next: 0, alive: 0 };
+  const sparkRnd = mulberry32(7);
+  updaters.push((dt, t) => {
+    if (!flight.on && !flight.alive) return;
+    if (flight.on) {
+      flight.z += flight.speed * dt;
+      if (flight.z >= SKY_END) { flight.on = false; sleigh.visible = false; }
+    }
+    if (flight.on) {
+      flight.age += dt;
+      sleigh.material.opacity = Math.min(1, flight.age / 2.5);
+      const y = Math.min(flight.y0 + flight.slope * (flight.z - flight.z0), 5.6);
+      sleigh.position.set(SKY_X, y + Math.sin(t * 1.4) * 0.04, flight.z);
+      sleigh.rotation.x = Math.sin(t * 1.4 + 0.8) * 0.03;
+      // Funken an der Schlittenkufe ausstoßen
+      for (flight.emit += dt * 30; flight.emit >= 1; flight.emit--) {
+        const i = flight.next; flight.next = (i + 1) % SPARKS;
+        sparkAge[i] = 0;
+        sparkPos[i * 3] = SKY_X - 0.02;
+        sparkPos[i * 3 + 1] = sleigh.position.y - sleighW * 0.055 + (sparkRnd() - 0.5) * 0.05;
+        sparkPos[i * 3 + 2] = sleigh.position.z - sleighW * 0.41 + (sparkRnd() - 0.5) * 0.08; // hinter den Kufen
+        sparkVel[i * 3 + 1] = -0.05 - sparkRnd() * 0.08;
+        sparkVel[i * 3 + 2] = (sparkRnd() - 0.5) * 0.08;
+      }
+    }
+    let alive = 0;
+    for (let i = 0; i < SPARKS; i++) {
+      if (sparkAge[i] >= sparkLife) { sparkCol[i * 3] = sparkCol[i * 3 + 1] = sparkCol[i * 3 + 2] = 0; continue; }
+      alive++;
+      sparkAge[i] += dt;
+      sparkPos[i * 3 + 1] += sparkVel[i * 3 + 1] * dt;
+      sparkPos[i * 3 + 2] += sparkVel[i * 3 + 2] * dt;
+      const f = Math.max(0, 1 - sparkAge[i] / sparkLife) * (0.6 + 0.4 * Math.sin(t * 23 + i * 2.1));
+      sparkCol[i * 3] = f; sparkCol[i * 3 + 1] = f * 0.78; sparkCol[i * 3 + 2] = f * 0.45;
+    }
+    flight.alive = alive;
+    sparks.visible = alive > 0;
+    sparkGeo.attributes.position.needsUpdate = true;
+    sparkGeo.attributes.color.needsUpdate = true;
+  });
+  // Flugbahn so legen, dass das Gespann vom Blickpunkt aus quer durch das obere Fensterdrittel zieht
+  const flyFrom = (eye) => {
+    const toSky = (y, z) => {
+      const s = (SKY_X - eye.x) / (ROOM.w / 2 - eye.x);
+      return { y: eye.y + (y - eye.y) * s, z: eye.z + (z - eye.z) * s };
+    };
+    const a = toSky(WIN.y0 + winH * 0.72, WIN.z0), b = toSky(WIN.y0 + winH * 0.82, WIN.z1);
+    const band = Math.max(b.z - a.z, 0.5);
+    const y0 = Math.min(Math.max(a.y, 2.4), 4.6), y1 = Math.min(Math.max(b.y, 2.6), 4.8);
+    // Die Rentiere tauchen ein Stück im Fenster aus dem Dunkel auf (der linke Rand liegt vom Platz aus
+    // hinter Vorhang und Tanne); etwa 22 s für die Fensterbreite, leicht steigend
+    flight.z0 = flight.z = a.z + band * 0.38 - sleighW * 0.3;
+    flight.age = 0;
+    flight.y0 = y0;
+    flight.slope = Math.min(Math.max((y1 - y0) / band, 0), 0.25);
+    flight.speed = Math.max(band / 22, 0.15);
+    flight.on = true;
+    sleigh.visible = true;
+    sparks.visible = true;
+    return (b.z - flight.z0 + sleighW * 0.5) / flight.speed; // Sekunden, bis das Gespann das Fenster durchquert hat
+  };
   const snow = createSnow({
     count: 900,
     box: new THREE.Box3(new THREE.Vector3(ROOM.w / 2 + 0.25, 0.2, winCenterZ - 3.0), new THREE.Vector3(ROOM.w / 2 + 3.5, 4.2, winCenterZ + 3.0)),
@@ -658,6 +750,9 @@ export function buildRoom(ctx) {
     // kleine Nebenlichter, die in der niedrigen Qualitätsstufe abgeschaltet werden (ihr Glühen bleibt)
     optionalLights: [lampLight, hall.doorGlow],
     tableTopY: TABLE.h + 0.0015,
+    // Fenstermitte (für den Blicktest) und der Start des Schlittenflugs
+    windowCenter: new THREE.Vector3(ROOM.w / 2, winCenterY, winCenterZ),
+    flySleigh: flyFrom,
   };
 }
 

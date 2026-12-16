@@ -734,7 +734,9 @@ export function nightCanvas() {
   const fir = (x, base, h, dark, snowCol, rr) => {
     ctx.fillStyle = dark;
     ctx.fillRect(x - h * 0.012, base - h * 0.15, h * 0.024, h * 0.15);
-    const rows = Math.max(8, Math.round(h / (7 * sc)));
+    // dichter Kern, damit zwischen den Astreihen kein Himmel durchscheint
+    ctx.beginPath(); ctx.moveTo(x, base - h); ctx.lineTo(x + h * 0.17, base - h * 0.12); ctx.lineTo(x - h * 0.17, base - h * 0.12); ctx.fill();
+    const rows = Math.max(6, Math.round(h / (13 * sc)));
     for (let j = 0; j < rows; j++) {
       const t = (j + 1) / rows; // 0 Spitze, 1 unten
       const yRoot = base - h + t * h * 0.9;
@@ -758,20 +760,16 @@ export function nightCanvas() {
           ctx.lineTo(x + side * len * s * 0.98, yRoot + droop * s * s + jag);
         }
         ctx.fill();
-        // Schneepolster oben auf dem Ast
+        // Schnee in einzelnen Polstern auf dem Ast, dazwischen schauen dunkle Nadeln durch
         ctx.fillStyle = snowCol;
-        ctx.beginPath();
-        ctx.moveTo(x, yRoot - thick * 0.45);
-        for (let k = 0; k <= N; k++) {
-          const s = k / N;
-          ctx.lineTo(x + side * len * s * 0.92, yRoot + droop * s * s - thick * 0.45 * (1 - s) - thick * 0.25);
+        const pads = 2 + Math.floor(rr() * 3);
+        for (let q = 0; q < pads; q++) {
+          const s = 0.15 + (q + rr() * 0.8) / pads * 0.8;
+          const pw = len * (0.14 + rr() * 0.16), ph = thick * (0.16 + rr() * 0.14);
+          ctx.beginPath();
+          ctx.ellipse(x + side * len * s, yRoot + droop * s * s - thick * 0.3 * (1 - s), pw, ph, side * Math.atan(2 * droop * s / len), 0, Math.PI * 2);
+          ctx.fill();
         }
-        for (let k = N; k >= 0; k--) {
-          const s = k / N;
-          const lump = (0.25 + 0.35 * Math.abs(Math.sin(k * 1.7 + j))) * thick * (1 - s * 0.6);
-          ctx.lineTo(x + side * len * s * 0.9, yRoot + droop * s * s - thick * 0.3 * (1 - s) + lump * 0.6);
-        }
-        ctx.fill();
       }
     }
     // Schneekappe auf der Spitze
@@ -941,6 +939,156 @@ export function sprigCanvas(snowy = false) {
     }
   }
   sprigCache[key] = c;
+  return c;
+}
+
+// Ein Astkranz einer verschneiten Tanne, abgerollt: u läuft um den Stamm (eine Kachel = ein Ast,
+// Astmitte bei u 0.5), v vom Stamm (oben) zur hängenden Astspitze (unten). Schnee liegt auf den Ästen,
+// zwischen ihnen schauen dunkle Nadeln durch, am Rand hängen einzelne Nadelbüschel.
+let firTierCache = null;
+export function firTierCanvas() {
+  if (firTierCache) return firTierCache;
+  const W = 256, H = 256;
+  const c = canvas(W, H);
+  const ctx = c.getContext('2d');
+  const r = mulberry32(83);
+  const greens = ['#0f1d17', '#132620', '#18301f', '#0c1712', '#1c3526'];
+  ctx.lineCap = 'round';
+  // Nadelmasse bis kurz vor den Rand
+  ctx.fillStyle = '#0d1813';
+  ctx.fillRect(0, 0, W, H * 0.8);
+  for (let i = 0; i < 2600; i++) {
+    const x = r() * W, y = r() * H * 0.8;
+    const a = (r() - 0.5) * 1.6, l = 5 + r() * 9;
+    ctx.strokeStyle = greens[Math.floor(r() * greens.length)];
+    ctx.lineWidth = 1 + r() * 1.2;
+    ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x + Math.sin(a) * l, y + Math.cos(a) * l); ctx.stroke();
+  }
+  // hängende Nadelbüschel am Rand, an der Astspitze am längsten
+  for (let i = 0; i < 900; i++) {
+    const x = r() * W;
+    const mid = 1 - Math.abs(x / W - 0.5) * 2;
+    const y0 = H * (0.7 + r() * 0.1);
+    const l = (10 + r() * 22) * (0.55 + 0.6 * mid);
+    const a = (r() - 0.5) * 0.9;
+    ctx.strokeStyle = greens[Math.floor(r() * greens.length)];
+    ctx.lineWidth = 1 + r() * 1.4;
+    ctx.beginPath(); ctx.moveTo(x, y0); ctx.lineTo(x + Math.sin(a) * l, Math.min(H - 2, y0 + Math.cos(a) * l)); ctx.stroke();
+  }
+  // Schneepolster: dicht über dem Ast, dünner zwischen den Ästen, zum Rand hin in Klumpen
+  const lump = (x, y, rx, ry) => {
+    const g = ctx.createRadialGradient(x, y - ry * 0.3, 0, x, y, Math.max(rx, ry));
+    g.addColorStop(0, 'rgba(246,249,255,1)');
+    g.addColorStop(0.55, 'rgba(222,231,248,0.97)');
+    g.addColorStop(0.85, 'rgba(150,166,198,0.75)');
+    g.addColorStop(1, 'rgba(150,166,198,0)');
+    ctx.fillStyle = g;
+    ctx.beginPath(); ctx.ellipse(x, y, rx, ry, 0, 0, Math.PI * 2); ctx.fill();
+  };
+  for (let i = 0; i < 260; i++) {
+    const v = Math.pow(r(), 0.8) * 0.76;
+    const spread = 0.42 - v * 0.22; // zur Spitze hin schmaler
+    const u = 0.5 + (r() + r() + r() - 1.5) * spread;
+    const s = (6 + r() * 12) * (1 - v * 0.35);
+    lump(((u % 1) + 1) % 1 * W, v * H, s * 1.4, s * 0.8);
+  }
+  // Schneekante kurz vor den hängenden Nadeln, damit die Etage von unten eine helle Kontur hat
+  for (let i = 0; i < 70; i++) {
+    const u = 0.5 + (r() - 0.5) * 0.8;
+    lump(u * W, H * (0.66 + r() * 0.08), 6 + r() * 8, 4 + r() * 4);
+  }
+  firTierCache = c;
+  return c;
+}
+
+// Rentiergespann mit Schlitten als Scherenschnitt, fliegt nach rechts.
+// Dunkle Silhouette mit mondhellem Saum, eine warme Laterne am Schlitten.
+export function sleighCanvas() {
+  const W = 1024, H = 256;
+  const c = canvas(W, H);
+  const ctx = c.getContext('2d');
+  const ink = '#070a12';
+  ctx.fillStyle = ink; ctx.strokeStyle = ink;
+  ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+  const deer = (x, y, s, phase) => {
+    ctx.save();
+    ctx.translate(x, y); ctx.scale(s, s);
+    // Rumpf
+    ctx.beginPath(); ctx.ellipse(0, 0, 34, 13, -0.08, 0, Math.PI * 2); ctx.fill();
+    // Hals und Kopf, nach vorn gereckt
+    ctx.beginPath(); ctx.moveTo(24, -6); ctx.quadraticCurveTo(38, -20, 44, -32); ctx.lineTo(52, -30); ctx.quadraticCurveTo(44, -14, 32, 2); ctx.fill();
+    ctx.beginPath(); ctx.ellipse(52, -34, 11, 6, 0.35, 0, Math.PI * 2); ctx.fill();
+    ctx.beginPath(); ctx.moveTo(56, -36); ctx.lineTo(66, -30); ctx.lineTo(60, -28); ctx.fill(); // Maul
+    // Geweih
+    ctx.lineWidth = 2.6;
+    for (const [dx, sp] of [[0, 1], [-5, 0.8]]) {
+      ctx.beginPath(); ctx.moveTo(46 + dx, -38); ctx.quadraticCurveTo(38 + dx, -56, 26 + dx, -62 * sp); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(42 + dx, -48); ctx.lineTo(48 + dx, -60 * sp); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(36 + dx, -55 * sp); ctx.lineTo(38 + dx, -66 * sp); ctx.stroke();
+    }
+    // Ohr und Schwanz
+    ctx.beginPath(); ctx.moveTo(44, -36); ctx.lineTo(36, -38); ctx.lineTo(42, -32); ctx.fill();
+    ctx.beginPath(); ctx.moveTo(-32, -6); ctx.lineTo(-42, -12); ctx.lineTo(-34, 0); ctx.fill();
+    // Beine im gestreckten Sprung
+    ctx.lineWidth = 4.2;
+    const leg = (x0, y0, a1, a2) => {
+      const kx = x0 + Math.cos(a1) * 16, ky = y0 + Math.sin(a1) * 16;
+      ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(kx, ky); ctx.lineTo(kx + Math.cos(a2) * 15, ky + Math.sin(a2) * 15); ctx.stroke();
+    };
+    const p = phase;
+    leg(24, 6, 0.5 + p, -0.2 + p); leg(18, 8, 0.8 + p, 0.2 + p);
+    leg(-24, 6, 2.6 - p, 2.9 - p); leg(-18, 8, 2.3 - p, 2.6 - p);
+    ctx.restore();
+  };
+  // Gespann von hinten nach vorn, leicht ansteigend
+  const team = [[350, 150, 1.15, 0], [480, 141, 1.15, 0.25], [610, 132, 1.15, 0.05], [740, 123, 1.15, 0.3]];
+  // Zügel und Zuggeschirr
+  ctx.lineWidth = 1.6;
+  ctx.beginPath(); ctx.moveTo(206, 150); for (const [x, y] of team) ctx.lineTo(x + 20, y - 2); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(186, 120); ctx.quadraticCurveTo(470, 128, 790, 92); ctx.stroke();
+  for (const d of team) deer(...d);
+  // Schlitten
+  ctx.save();
+  ctx.translate(150, 160);
+  // Kufe mit Schnecke vorn
+  ctx.lineWidth = 4;
+  ctx.beginPath(); ctx.moveTo(-92, 24); ctx.lineTo(48, 24); ctx.bezierCurveTo(78, 24, 86, 4, 70, -4); ctx.bezierCurveTo(60, -9, 54, 2, 62, 6); ctx.stroke();
+  for (const x of [-64, -8, 36]) { ctx.beginPath(); ctx.moveTo(x, 24); ctx.lineTo(x + 4, 8); ctx.stroke(); }
+  // Kasten mit hoher, geschwungener Rückwand
+  ctx.beginPath();
+  ctx.moveTo(-96, -34); ctx.bezierCurveTo(-104, -6, -96, 8, -84, 10); ctx.lineTo(40, 10);
+  ctx.bezierCurveTo(56, 10, 62, -4, 58, -14); ctx.bezierCurveTo(50, -10, 34, -8, 20, -10);
+  ctx.lineTo(-62, -12); ctx.bezierCurveTo(-70, -26, -80, -38, -96, -34); ctx.fill();
+  // Geschenkesack
+  ctx.beginPath(); ctx.moveTo(-90, -30); ctx.bezierCurveTo(-110, -60, -86, -86, -64, -78); ctx.bezierCurveTo(-52, -74, -46, -52, -54, -14); ctx.lineTo(-86, -14); ctx.fill();
+  ctx.beginPath(); ctx.moveTo(-70, -78); ctx.lineTo(-74, -92); ctx.lineTo(-62, -84); ctx.fill();
+  // Fahrer mit Zipfelmütze, Arme zu den Zügeln
+  ctx.beginPath(); ctx.ellipse(-22, -30, 22, 24, 0, 0, Math.PI * 2); ctx.fill();
+  ctx.beginPath(); ctx.arc(-16, -62, 12, 0, Math.PI * 2); ctx.fill();
+  ctx.beginPath(); ctx.moveTo(-28, -68); ctx.quadraticCurveTo(-20, -86, -40, -94); ctx.quadraticCurveTo(-24, -80, -6, -70); ctx.fill();
+  ctx.beginPath(); ctx.arc(-41, -95, 4, 0, Math.PI * 2); ctx.fill();
+  ctx.lineWidth = 7;
+  ctx.beginPath(); ctx.moveTo(-10, -38); ctx.quadraticCurveTo(14, -36, 34, -42); ctx.stroke();
+  ctx.restore();
+  // mondheller Saum: Silhouette nach oben links versetzt hell nachzeichnen, dann die Silhouette darüber
+  const rim = canvas(W, H), rc = rim.getContext('2d');
+  rc.drawImage(c, 0, 0);
+  rc.globalCompositeOperation = 'source-in';
+  rc.fillStyle = 'rgba(190,206,240,1)';
+  rc.fillRect(0, 0, W, H);
+  const body = canvas(W, H);
+  body.getContext('2d').drawImage(c, 0, 0);
+  ctx.clearRect(0, 0, W, H);
+  ctx.drawImage(rim, -2.5, -3);
+  ctx.drawImage(body, 0, 0);
+  // Laterne vorn am Schlitten
+  const lx = 222, ly = 150;
+  const lg = ctx.createRadialGradient(lx, ly, 0, lx, ly, 26);
+  lg.addColorStop(0, 'rgba(255,225,160,1)');
+  lg.addColorStop(0.2, 'rgba(255,180,90,0.7)');
+  lg.addColorStop(1, 'rgba(255,150,60,0)');
+  ctx.fillStyle = lg;
+  ctx.beginPath(); ctx.arc(lx, ly, 26, 0, Math.PI * 2); ctx.fill();
   return c;
 }
 

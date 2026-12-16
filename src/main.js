@@ -975,6 +975,7 @@ class App {
     }
     this.syncWalkButton();
     this.applyCamera();
+    this.watchWindow(dt);
     if (import.meta.env.DEV && this.debugCam) {
       this.camera.position.fromArray(this.debugCam.pos);
       this.camera.lookAt(...this.debugCam.target);
@@ -997,6 +998,19 @@ class App {
     if (this.governor && !this.qualityLocked && !throttled) {
       const next = this.governor.sample(rawDt);
       if (next) this.applyTier(next);
+    }
+  }
+
+  // Der erste längere Blick aus dem Fenster schickt den Rentierschlitten über den Himmel (einmal)
+  watchWindow(dt) {
+    if (this.sleighFlown || (this.state !== 'roaming' && this.state !== 'table')) return;
+    const p = (this.winNdc ||= new THREE.Vector3()).copy(this.room.windowCenter).project(this.camera);
+    const inView = p.z < 1 && Math.abs(p.x) < 0.55 && Math.abs(p.y) < 0.7;
+    this.windowGaze = inView ? (this.windowGaze || 0) + dt : 0;
+    if (this.windowGaze > 0.8) {
+      this.sleighFlown = true;
+      const crossing = this.room.flySleigh(this.camera.position);
+      sound.sleighBells(this.room.windowCenter, Math.min(crossing + 4, 45));
     }
   }
 
