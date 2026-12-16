@@ -158,7 +158,8 @@ class App {
     this.base = { pos: new THREE.Vector3(), yaw: 0, pitch: 0 };
     this.cam = { pos: new THREE.Vector3(0, 1.62, DOOR.z + 3.4), yaw: 0, pitch: 0 };
     this.bob = 0;
-    this.doorK = 0;
+    // wie weit der Raum zu hören und zu sehen ist: wächst mit dem Öffnen der Tür, bleibt drinnen bei 1
+    this.roomK = 0;
     // Umhergehen: Blickrichtung, Ziel (Tippen) und gedrückte Tasten
     this.roam = { tYaw: 0, tPitch: 0, target: null, path: [], walked: 0, lastStep: 0, speed: 0 };
     this.keys = new Set();
@@ -549,7 +550,7 @@ class App {
     sound.doorLatch();
     await wait(0.35);
     sound.doorCreak(2.3);
-    tween(2.4, (k) => { this.doorK = k; this.room.door.setOpen(k); }, ease.inOutCubic);
+    tween(2.4, (k) => { this.roomK = k; this.room.door.setOpen(k); }, ease.inOutCubic);
     await wait(1.1);
 
     // Gang: Flur → Türschwelle → in den Raum → an den Tisch setzen
@@ -570,10 +571,12 @@ class App {
       new THREE.Vector3(-0.8, 1.2, FIREPLACE.z + 0.5),
       new THREE.Vector3(0, 0.9, FIREPLACE.z + 1),
     ]);
-    let lastStep = 0;
+    let lastStep = 0, doorClosing = false;
     const walkDur = 7.2;
     await tween(walkDur, (k, raw) => {
       path.getPointAt(k, this.cam.pos);
+      // gut im Raum, außer Reichweite des Türblatts: Tür fällt hinter dem Gast ins Schloss
+      if (!doorClosing && this.cam.pos.z < DOOR.z - 1.5) { doorClosing = true; this.closeDoor(); }
       const lt = lookPath.getPointAt(Math.min(1, k * 1.15));
       const tmp = {};
       this.setLookAt(tmp, this.cam.pos, lt);
@@ -594,6 +597,11 @@ class App {
     show(ui.controls, true);
     tween(1.5, (k) => (this.envGlow.material.opacity = k * 0.22), ease.outCubic);
     setTimeout(() => { if (this.state === 'table') setHint('Den Brief antippen, um ihn zu öffnen', 'zum Umsehen wischen'); }, 600);
+  }
+
+  closeDoor() {
+    sound.doorCreak(1.6);
+    tween(1.8, (k) => this.room.door.setOpen(1 - k), ease.inOutCubic).then(() => sound.doorLatch());
   }
 
   // ---------------------------------------------------------------- Umhergehen
@@ -980,7 +988,7 @@ class App {
     if (!this.lastMix || t - this.lastMix > 0.1) {
       this.lastMix = t;
       const fpos = new THREE.Vector3(0, 0.5, FIREPLACE.z + 0.4);
-      sound.setFireMix(this.camera.position.distanceTo(fpos), this.doorK);
+      sound.setFireMix(this.camera.position.distanceTo(fpos), this.roomK);
     }
 
     this.updateHeatHaze();
@@ -1007,7 +1015,7 @@ class App {
       x0 = Math.min(x0, v.x); x1 = Math.max(x1, v.x); y0 = Math.min(y0, v.y); y1 = Math.max(y1, v.y);
     }
     const onScreen = x1 > -1.2 && x0 < 1.2 && y1 > -1.2 && y0 < 1.2;
-    u.uHaze.value = onScreen ? Math.min(1, (this.doorK ?? 1) * 1.5) : 0;
+    u.uHaze.value = onScreen ? Math.min(1, (this.roomK ?? 1) * 1.5) : 0;
     u.uHazeRect.value.set(x0 * 0.5 + 0.5, y0 * 0.5 + 0.5, x1 * 0.5 + 0.5, y1 * 0.5 + 0.5);
   }
 

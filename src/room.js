@@ -306,6 +306,34 @@ export function buildRoom(ctx) {
   bezel.position.set(0, 0.2, 0.063);
   clock.add(bezel);
   box(0.34, 0.02, 0.14, brassMat, 0, 0.01, 0, clock);
+  // Zeiger nach der Ortszeit des Betrachters, Drehpunkt in der Mitte des Zifferblatts
+  const handMat = new THREE.MeshStandardMaterial({ color: 0x2a1a10, roughness: 0.5, metalness: 0.3 });
+  const clockHand = (len, w, z) => {
+    const g = new THREE.BoxGeometry(w, len + 0.012, 0.002);
+    g.translate(0, len / 2 - 0.006, 0);
+    const m = new THREE.Mesh(g, handMat);
+    m.position.set(0, 0.2, z);
+    m.userData.noShadow = m.userData.noContact = true; // bewegt sich: nicht in gebackene Schatten
+    clock.add(m);
+    return m;
+  };
+  const hourHand = clockHand(0.038, 0.0055, 0.065);
+  const minuteHand = clockHand(0.058, 0.0035, 0.068);
+  const hub = new THREE.Mesh(new THREE.CylinderGeometry(0.005, 0.005, 0.004, 12), brassMat);
+  hub.rotation.x = Math.PI / 2;
+  hub.position.set(0, 0.2, 0.07);
+  clock.add(hub);
+  let shownSecond = -1;
+  updaters.push(() => {
+    const now = new Date();
+    const sec = now.getSeconds();
+    if (sec === shownSecond) return;
+    shownSecond = sec;
+    const min = now.getMinutes() + sec / 60;
+    const hour = (now.getHours() % 12) + min / 60;
+    minuteHand.rotation.z = -(min / 60) * Math.PI * 2;
+    hourHand.rotation.z = -(hour / 12) * Math.PI * 2;
+  });
 
   // Kerzenleuchter auf dem Sims
   const candles = [];
@@ -316,30 +344,31 @@ export function buildRoom(ctx) {
     candles.push(c);
   }
 
-  // Gestrickte Strümpfe am Sims
+  // Gestrickte Strümpfe an Haken unter der Vorderkante des Simses
   [[-0.78, '#7a1016', '#eadfc8', 1], [0.78, '#1f3d2a', '#b8232c', -1]].forEach(([x, base, accent, side], i) => {
     const g = stocking({ base, accent, side, seed: i + 3 });
-    g.position.set(x, 1.24, 0.72);
+    g.position.set(x, 1.19, 0.77);
     g.rotation.z = side * 0.03;
     fp.add(g);
   });
 
-  // Tannengirlande auf dem Sims mit Lichtern
+  // Tannengirlande: liegt an den Enden auf dem Sims und hängt in Bögen vor seiner Vorderkante
+  // Sims (lokal): Oberkante y 1.30, Vorderkante z 0.71, halbe Breite 1.10
   const garlandPts = [];
-  const mantelA = new THREE.Vector3(-1.08, 1.3, FIREPLACE.z + 0.66);
-  const mantelB = new THREE.Vector3(1.08, 1.3, FIREPLACE.z + 0.66);
-  const swagCount = 3;
+  const swagCount = 3, swagSag = 0.14, garlandY = 1.34, garlandZ = 0.69;
   for (let i = 0; i < swagCount; i++) {
-    const a = mantelA.clone().lerp(mantelB, i / swagCount);
-    const b = mantelA.clone().lerp(mantelB, (i + 1) / swagCount);
-    garlandPts.push(...garlandCurve(a, b, 0.14, 24));
+    for (let k = i === 0 ? 0 : 1; k <= 24; k++) {
+      const t = k / 24, bow = 4 * t * (1 - t);
+      const x = -1.06 + (2.12 * (i + t)) / swagCount;
+      garlandPts.push(new THREE.Vector3(x, garlandY - swagSag * bow, FIREPLACE.z + garlandZ + 0.11 * Math.sqrt(bow)));
+    }
   }
   const garland = greenery(garlandPts, { count: 520, radius: 0.07, seed: 3 });
   scene.add(garland);
-  // Ende links/rechts herabhängend
+  // Enden links/rechts seitlich am Sims vorbei herabhängend
   for (const sx of [-1, 1]) {
-    const pts = [];
-    for (let i = 0; i <= 12; i++) pts.push(new THREE.Vector3(sx * (1.08 + Math.sin(i * 0.3) * 0.02), 1.3 - i * 0.045, FIREPLACE.z + 0.66));
+    const pts = [new THREE.Vector3(sx * 1.06, garlandY, FIREPLACE.z + garlandZ)];
+    for (let i = 0; i <= 12; i++) pts.push(new THREE.Vector3(sx * (1.17 + Math.sin(i * 0.3) * 0.015), garlandY - 0.02 - i * 0.045, FIREPLACE.z + 0.72));
     scene.add(greenery(pts, { count: 90, radius: 0.06, seed: sx + 5 }));
   }
 
@@ -351,6 +380,7 @@ export function buildRoom(ctx) {
   box(0.22, winH, 0.04, woodDarkMat, ROOM.w / 2 + 0.11, winCenterY, WIN.z0 - 0.02);
   box(0.22, winH, 0.04, woodDarkMat, ROOM.w / 2 + 0.11, winCenterY, WIN.z1 + 0.02);
   box(0.22, 0.04, winW + 0.08, woodDarkMat, ROOM.w / 2 + 0.11, WIN.y1 + 0.02, winCenterZ);
+  box(0.22, 0.04, winW + 0.08, woodDarkMat, ROOM.w / 2 + 0.11, WIN.y0 - 0.02, winCenterZ); // untere Laibung bis zum Schneesims
   // Sprossen
   const muntinX = ROOM.w / 2 + 0.16;
   woodUV(box(0.04, winH, 0.035, woodMat, muntinX, winCenterY, winCenterZ));
@@ -777,21 +807,21 @@ function buildDoor({ woodMat, woodDarkMat, brassMat }) {
       mould.position.set(x, y, side * 0.027);
       leaf.add(mould);
     }
-    // Messingknauf + Schlüsselschild
+    // Messingknauf + Schlüsselschild auf dem Rahmenfries rechts neben den Kassetten (Leisten enden bei x 0.435)
     const knob = new THREE.Mesh(new THREE.SphereGeometry(0.035, 16, 12), brassMat);
-    knob.position.set(0.42, 1.0, side * 0.08);
+    knob.position.set(0.49, 1.0, side * 0.08);
     leaf.add(knob);
     const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.02, 0.05, 10), brassMat);
     neck.rotation.x = Math.PI / 2;
-    neck.position.set(0.42, 1.0, side * 0.05);
+    neck.position.set(0.49, 1.0, side * 0.05);
     leaf.add(neck);
     const plate = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.2, 0.006), brassMat);
-    plate.position.set(0.42, 0.96, side * 0.028);
+    plate.position.set(0.49, 0.96, side * 0.028);
     leaf.add(plate);
   }
   // Schlüsselloch leuchtet auf der Flurseite
   const keyhole = new THREE.Mesh(new THREE.PlaneGeometry(0.012, 0.03), new THREE.MeshBasicMaterial({ color: new THREE.Color(3, 1.8, 0.8) }));
-  keyhole.position.set(0.42, 0.92, 0.032);
+  keyhole.position.set(0.49, 0.92, 0.0325);
   leaf.add(keyhole);
   // Lichtspalt unter der Tür (Flurseite)
   const gap = new THREE.Mesh(new THREE.PlaneGeometry(DOOR.w - 0.04, 0.012), new THREE.MeshBasicMaterial({ color: new THREE.Color(4, 2.2, 0.9) }));

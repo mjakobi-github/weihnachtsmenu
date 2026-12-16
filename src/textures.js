@@ -841,15 +841,7 @@ export function clockFaceCanvas() {
     const a = (i / 12) * Math.PI * 2 - Math.PI / 2;
     ctx.fillText(n, S / 2 + Math.cos(a) * S * 0.37, S / 2 + Math.sin(a) * S * 0.37);
   });
-  ctx.strokeStyle = '#2a1a10'; ctx.lineCap = 'round';
-  // Zeiger: kurz vor sieben
-  const hand = (a, l, w) => {
-    ctx.lineWidth = w; ctx.beginPath(); ctx.moveTo(S / 2, S / 2);
-    ctx.lineTo(S / 2 + Math.cos(a - Math.PI / 2) * l, S / 2 + Math.sin(a - Math.PI / 2) * l); ctx.stroke();
-  };
-  hand((6.8 / 12) * Math.PI * 2, S * 0.2, 6);
-  hand((48 / 60) * Math.PI * 2, S * 0.3, 3.5);
-  ctx.fillStyle = '#2a1a10'; ctx.beginPath(); ctx.arc(S / 2, S / 2, 7, 0, Math.PI * 2); ctx.fill();
+  // Zeiger sind eigene Teile (room.js)
   return c;
 }
 
