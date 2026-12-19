@@ -34,6 +34,25 @@ export function setupFireShadows(renderer, scene, fireLight) {
   });
 }
 
+// Günstigeres Abtasten des Punktlicht-Schattens: three.js nimmt fünf Proben, deren Muster je
+// Bildpunkt per Rauschen gedreht wird (zehn Winkelfunktionen je Bildpunkt). Feste Versätze sehen
+// bei diesem weichen Feuerschatten gleich aus (die Grafikkarte filtert jede Probe ohnehin über
+// 2 × 2 Texel) und sparen auf schwachen Geräten einige Prozent der Bildzeit. Muss vor dem
+// Übersetzen der ersten Shader laufen; gilt dann für alle.
+export function pointShadowTaps(taps = 4) {
+  const chunk = THREE.ShaderChunk.shadowmap_pars_fragment;
+  const from = /float phi = interleavedGradientNoise\( gl_FragCoord\.xy \) \* PI2;\s*shadow = 0\.0;\s*for \( int i = 0; i < 5; i \+\+ \) \{\s*vec2 offset = vogelDiskSample\( i, 5, phi \);/;
+  if (!from.test(chunk)) { console.warn('[Schatten] Abtastmuster von three.js nicht gefunden, bleibt unverändert'); return false; }
+  const offs = Array.from({ length: taps }, (_, i) => {
+    const r = Math.sqrt((i + 0.5) / taps), t = i * 2.399963229728653 + 0.4;
+    return `vec2( ${(Math.cos(t) * r).toFixed(5)}, ${(Math.sin(t) * r).toFixed(5)} )`;
+  });
+  THREE.ShaderChunk.shadowmap_pars_fragment = chunk
+    .replace(from, `const vec2 pcfTaps[ ${taps} ] = vec2[]( ${offs.join(', ')} );\n\t\t\tshadow = 0.0;\n\t\t\tfor ( int i = 0; i < ${taps}; i ++ ) {\n\t\t\t\tvec2 offset = pcfTaps[ i ];`)
+    .replace(/(for \( int i = 0; i < \d+; i \+\+ \) \{\s*vec2 offset = pcfTaps\[ i \];[\s\S]*?\}\s*)shadow \*= 0\.2;/, `$1shadow *= ${(1 / taps).toFixed(6)};`);
+  return true;
+}
+
 // ---------------------------------------------------------------- Kontaktschatten (einmal gebacken)
 // Orthografische Kamera schaut von der Fläche nach oben; alles in `height` darüber wird
 // je nach Nähe abgedunkelt und weichgezeichnet. Danach kostet es nur eine Textur.

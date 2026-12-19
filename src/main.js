@@ -20,7 +20,7 @@ import { buildMenuCardHTML } from './menuCard.js';
 import EXAMPLE_MENU from '../public/menu.json';
 import * as T from './textures.js';
 import { buildRoom, TABLE, DOOR, FIREPLACE, ROOM, ARMCHAIR, SIDE_TABLE } from './room.js';
-import { setupFireShadows, bakeContactShadow, captureRoomEnvironment } from './lighting.js';
+import { setupFireShadows, bakeContactShadow, captureRoomEnvironment, pointShadowTaps } from './lighting.js';
 import { buildTree } from './tree.js';
 import { buildEnvelope, ENV, CARD } from './envelope.js';
 import { shaderTime, FinishShader } from './effects.js';
@@ -178,6 +178,7 @@ class App {
 
   async init() {
     const canvas = $('scene');
+    pointShadowTaps(4);
     const renderer = (this.renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance', stencil: false }));
     // Qualitätsstufe: per Link erzwungen (?q=low|mid|high) oder aus dem Gerät geschätzt und danach laufend angepasst
     const forced = forcedTier(location.search);
