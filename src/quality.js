@@ -14,6 +14,21 @@ export const TIERS = {
   low: { maxPixelRatio: 1, maxPixels: 400_000, msaa: 0, bloomScale: 1, shadowFlicker: false, extraLights: false, haze: false, cheapMaterials: true },
 };
 
+// Abweichungen auf Handys und Tablets. Gemessen auf einem Tablet mit Adreno 615 und einem Handy mit
+// Adreno 735: 4× MSAA kostet dort rund ein Fünftel bis zwei Drittel der Bildzeit, Samtschimmer und
+// Klarlack mit allen Lichtern verdoppeln sie auf dem Tablet. Auf dem kleinen Bildschirm fehlt die
+// Kantenglättung kaum; die Mittelstufe rechnet matte Flächen wie die niedrige als Lambert.
+export const MOBILE_TIERS = {
+  high: { msaa: 0 },
+  mid: { msaa: 0, cheapMaterials: true },
+  low: {},
+};
+
+// Einstellungen einer Stufe für dieses Gerät
+export function tierSettings(name, { mobile = false } = {}) {
+  return mobile ? { ...TIERS[name], ...MOBILE_TIERS[name] } : TIERS[name];
+}
+
 // Auf Handys und Tablets höchstens 1,5-fache Auflösung: bei 2× und mehr ist der Unterschied
 // auf dem kleinen Bildschirm kaum zu sehen, das Gerät wird aber deutlich wärmer.
 export const MOBILE_MAX_PIXEL_RATIO = 1.5;
@@ -55,13 +70,28 @@ export function forcedTier(search = '') {
 // Misst Bildzeiten in Fenstern von ~2 s und entscheidet über Ab- oder Aufstieg.
 // Abstieg sofort bei unter ~40 fps, Aufstieg erst nach drei flüssigen Fenstern.
 // Eine Stufe, die nach einem Aufstieg wieder verlassen werden musste, wird gesperrt (kein Pendeln).
+//
+// Mit halfRate (Handys und Tablets) gilt ein gleichmäßiger halber Takt als ausreichend: Schafft das
+// Gerät die volle Rate nicht sicher (unter ~50 fps), aber jedes Bild deutlich unter 1/30 s (über ~36
+// fps), rendert es nur jedes zweite Bild (`halved`, ~30 fps) und behält die Stufe. Knapp darüber
+// rastet ein Bild oft erst nach drei Bildwechseln ein, ungebremst ist es dann flüssiger.
+// Abgestiegen wird erst, wenn auch der halbe Takt nicht mehr hält; in der untersten Stufe wird dann
+// wieder ungebremst gerendert.
+// Gedrosselt lässt sich keine Reserve messen; deshalb wird alle ~30 s ein Fenster lang ungebremst
+// probiert, ob die volle Rate wieder geht. Aufgestiegen wird nur aus der vollen Rate.
 export class QualityGovernor {
-  constructor(tier, { window = 2, slow = 1 / 40, fast = 1 / 56, upAfter = 3 } = {}) {
+  constructor(tier, {
+    window = 2, slow = 1 / 40, fast = 1 / 56, upAfter = 3,
+    halfRate = false, halveBelow = 1 / 50, halveAbove = 1 / 36, halfSlow = 1 / 27, probeEvery = 30,
+  } = {}) {
     this.tier = tier;
-    this.opts = { window, slow, fast, upAfter };
+    this.opts = { window, slow, fast, upAfter, halfRate, halveBelow, halveAbove, halfSlow, probeEvery };
     this.ceiling = TIER_ORDER.length - 1;
     this.enteredByUp = false;
     this.goodWindows = 0;
+    this.halved = false;
+    this.probing = false;
+    this.sinceProbe = 0;
     this.hold(1.5);
   }
 
@@ -73,8 +103,11 @@ export class QualityGovernor {
     this.elapsed = 0;
   }
 
-  // Eine Bildzeit in Sekunden einspeisen; liefert die neue Stufe oder null
-  sample(dt) {
+  // Eine Bildzeit in Sekunden einspeisen; liefert die neue Stufe oder null.
+  // Ob gerade nur jedes zweite Bild gerendert werden soll, steht danach in `halved`.
+  // capped: das Bild war von außen auf ~30 fps gebremst (Ruhe am Platz). Daraus folgt nie ein
+  // Stufenwechsel, nur fitsHalfRate wird falsch, wenn auch der halbe Takt nicht hält.
+  sample(dt, capped = false) {
     if (!(dt > 0)) return null;
     if (this.holdLeft > 0) { this.holdLeft -= dt; return null; }
     // einzelne Riesenaussetzer (z. B. Garbage Collection) nicht überbewerten
@@ -84,18 +117,70 @@ export class QualityGovernor {
     this.elapsed += d;
     if (this.elapsed < this.opts.window) return null;
     const avg = this.sum / this.frames;
+    const span = this.elapsed;
     this.sum = 0; this.frames = 0; this.elapsed = 0;
+    if (capped && !this.halved) {
+      if (avg > this.opts.halfSlow) this.fullAvg = avg;
+      return null;
+    }
+    return this.halved ? this.judgeHalved(avg, span) : this.judgeFull(avg);
+  }
 
+  // Passt ein Bild sicher in den halben Takt? Gilt auch für andere Drosselungen auf 30 fps
+  // (Ruhe am Platz); bevor gemessen wurde, wird es angenommen.
+  get fitsHalfRate() {
+    return !(this.fullAvg > this.opts.halveAbove);
+  }
+
+  judgeFull(avg) {
+    const o = this.opts;
+    this.fullAvg = avg;
     const i = TIER_ORDER.indexOf(this.tier);
-    if (avg > this.opts.slow && i > 0) {
+    if (this.probing) {
+      // Probe mit voller Rate: reicht es nicht, zurück zum halben Takt, ohne die Stufe zu ändern
+      this.probing = false;
+      if (avg > o.halveBelow && avg <= o.halveAbove) return this.halve();
+    }
+    if (o.halfRate && avg > o.halveBelow && avg <= o.halveAbove) return this.halve();
+    if (avg > (o.halfRate ? o.halfSlow : o.slow) && i > 0) {
       if (this.enteredByUp) this.ceiling = i - 1;
       return this.change(TIER_ORDER[i - 1], false);
     }
-    if (avg < this.opts.fast && i < this.ceiling) {
-      if (++this.goodWindows >= this.opts.upAfter) return this.change(TIER_ORDER[i + 1], true);
+    if (avg < o.fast && i < this.ceiling) {
+      if (++this.goodWindows >= o.upAfter) return this.change(TIER_ORDER[i + 1], true);
     } else {
       this.goodWindows = 0;
     }
+    return null;
+  }
+
+  judgeHalved(avg, span) {
+    const o = this.opts;
+    const i = TIER_ORDER.indexOf(this.tier);
+    if (avg > o.halfSlow) {
+      if (i > 0) {
+        if (this.enteredByUp) this.ceiling = i - 1;
+        return this.change(TIER_ORDER[i - 1], false);
+      }
+      // unterste Stufe: der halbe Takt kostet hier nur Bilder
+      this.halved = false;
+      this.hold(1);
+      return null;
+    }
+    this.sinceProbe += span;
+    if (this.sinceProbe >= o.probeEvery) {
+      this.halved = false;
+      this.probing = true;
+      this.hold(0.5);
+    }
+    return null;
+  }
+
+  halve() {
+    this.halved = true;
+    this.sinceProbe = 0;
+    this.goodWindows = 0;
+    this.hold(1);
     return null;
   }
 
@@ -103,6 +188,9 @@ export class QualityGovernor {
     this.tier = tier;
     this.enteredByUp = up;
     this.goodWindows = 0;
+    // in der neuen Stufe zuerst wieder die volle Rate probieren
+    this.halved = false;
+    this.probing = false;
     this.hold(1);
     return tier;
   }

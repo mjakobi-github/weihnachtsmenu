@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { QualityGovernor, FramePacer, guessTier, forcedTier, bloomSize, pixelRatioFor } from '../src/quality.js';
+import { QualityGovernor, FramePacer, guessTier, forcedTier, bloomSize, pixelRatioFor, tierSettings, TIERS } from '../src/quality.js';
 
 // n Sekunden lang Bilder mit fester Dauer einspeisen; liefert alle Stufenwechsel
 function run(g, seconds, dt) {
@@ -69,6 +69,107 @@ test('hold() verwirft angefangene Messung', () => {
   g.hold(1);
   assert.deepEqual(run(g, 6, 1 / 60), []);
   assert.equal(g.tier, 'high');
+});
+
+// Gerät mit fester Renderzeit simulieren: im halben Takt dauert ein Bild mindestens 1/30 s
+function runDevice(g, seconds, work) {
+  const changes = [];
+  for (let t = 0; t < seconds;) {
+    const dt = g.halved ? Math.max(work, 1 / 30) : Math.max(work, 1 / 60);
+    const r = g.sample(dt);
+    if (r) changes.push(r);
+    t += dt;
+  }
+  return changes;
+}
+
+test('halber Takt: Handy mit 40 fps behält die Stufe und rendert gleichmäßig mit 30', () => {
+  const g = new QualityGovernor('mid', { halfRate: true });
+  assert.deepEqual(runDevice(g, 20, 1 / 40), []);
+  assert.equal(g.tier, 'mid');
+  assert.equal(g.halved, true);
+});
+
+test('halber Takt: ohne halfRate (Desktop) bleibt es bei der vollen Rate', () => {
+  const g = new QualityGovernor('mid');
+  assert.deepEqual(runDevice(g, 20, 1 / 45), []);
+  assert.equal(g.halved, false);
+});
+
+test('halber Takt: hält auch 30 fps nicht, geht es eine Stufe hinunter', () => {
+  const g = new QualityGovernor('mid', { halfRate: true });
+  assert.deepEqual(runDevice(g, 10, 1 / 22), ['low']);
+});
+
+test('halber Takt: Probe findet zurück zur vollen Rate, wenn das Gerät wieder schnell ist', () => {
+  const g = new QualityGovernor('high', { halfRate: true, probeEvery: 10 });
+  runDevice(g, 10, 1 / 40);
+  assert.equal(g.halved, true);
+  assert.deepEqual(runDevice(g, 20, 1 / 70), []);
+  assert.equal(g.halved, false);
+  assert.equal(g.tier, 'high');
+});
+
+test('halber Takt: gescheiterte Probe kehrt zum halben Takt zurück, ohne Stufenwechsel', () => {
+  const g = new QualityGovernor('mid', { halfRate: true, probeEvery: 6 });
+  let halvedTime = 0, total = 0;
+  for (let i = 0; i < 30; i++) {
+    const before = g.halved;
+    assert.deepEqual(runDevice(g, 2, 1 / 40), []);
+    total += 2;
+    if (before) halvedTime += 2;
+  }
+  assert.equal(g.tier, 'mid');
+  // Probefenster sind kurz: die meiste Zeit läuft der halbe Takt
+  assert.ok(halvedTime / total > 0.6, String(halvedTime / total));
+});
+
+test('halber Takt: knapp über 30 fps bleibt es bei der vollen Rate (sonst oft nur 20–25 fps)', () => {
+  const g = new QualityGovernor('low', { halfRate: true });
+  assert.deepEqual(runDevice(g, 20, 1 / 33), []);
+  assert.equal(g.halved, false);
+});
+
+test('halber Takt: hält die unterste Stufe ihn nicht, wird wieder voll gerendert', () => {
+  const g = new QualityGovernor('low', { halfRate: true });
+  runDevice(g, 6, 1 / 40);
+  assert.equal(g.halved, true);
+  // das Gerät wird langsamer (andere Ansicht, Wärme)
+  runDevice(g, 6, 1 / 24);
+  assert.equal(g.halved, false);
+  assert.equal(g.tier, 'low');
+});
+
+test('halber Takt: fitsHalfRate meldet, ob ein Bild sicher unter 1/30 s bleibt', () => {
+  const g = new QualityGovernor('low', { halfRate: true });
+  assert.equal(g.fitsHalfRate, true);
+  runDevice(g, 6, 1 / 33);
+  assert.equal(g.fitsHalfRate, false);
+  runDevice(g, 6, 1 / 45);
+  assert.equal(g.fitsHalfRate, true);
+});
+
+test('gebremste Bilder: nie ein Stufenwechsel, aber fitsHalfRate fällt, wenn 30 fps nicht halten', () => {
+  const g = new QualityGovernor('high', { halfRate: true });
+  const changes = [];
+  for (let t = 0; t < 10; t += 1 / 24) { const r = g.sample(1 / 24, true); if (r) changes.push(r); }
+  assert.deepEqual(changes, []);
+  assert.equal(g.tier, 'high');
+  assert.equal(g.fitsHalfRate, false);
+});
+
+test('halber Takt: Aufstieg nur aus der vollen Rate', () => {
+  const g = new QualityGovernor('low', { halfRate: true });
+  assert.deepEqual(runDevice(g, 15, 1 / 60), ['mid', 'high']);
+  assert.equal(g.halved, false);
+});
+
+test('Stufen auf Handys und Tablets: ohne MSAA, Mittelstufe mit günstigen Materialien', () => {
+  assert.equal(tierSettings('high', { mobile: true }).msaa, 0);
+  assert.equal(tierSettings('mid', { mobile: true }).msaa, 0);
+  assert.equal(tierSettings('mid', { mobile: true }).cheapMaterials, true);
+  assert.equal(tierSettings('high', { mobile: true }).cheapMaterials, false);
+  assert.equal(tierSettings('mid', { mobile: false }), TIERS.mid);
 });
 
 test('Leuchten rechnet unabhängig von der Auflösungsstufe immer gleich groß', () => {

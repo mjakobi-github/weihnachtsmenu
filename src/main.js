@@ -28,7 +28,7 @@ import { SoundScape } from './audio.js';
 import { tween, wait, updateTweens, ease, clamp, damp, lerp } from './util.js';
 import { batchStatic, disposeUnused } from './batch.js';
 import { materialSwitch } from './cheapMaterials.js';
-import { TIERS, TIER_ORDER, QualityGovernor, FramePacer, guessTier, forcedTier, bloomSize, pixelRatioFor } from './quality.js';
+import { tierSettings, TIER_ORDER, QualityGovernor, FramePacer, guessTier, forcedTier, bloomSize, pixelRatioFor } from './quality.js';
 import { WALK, STAND, PIANO_STAND, ARMCHAIR_STAND, move as moveWalk, stepToward, pickFloor, findPath, prepareWalk } from './walk.js';
 import { createKeyboard } from './keyboard.js';
 import { lightCandles } from './candles.js';
@@ -183,7 +183,8 @@ class App {
     const device = deviceInfo(renderer);
     this.mobile = device.mobile;
     this.tier = forced || guessTier(device);
-    this.governor = forced ? null : new QualityGovernor(this.tier);
+    // Handys und Tablets dürfen auf einen gleichmäßigen halben Takt ausweichen, statt die Stufe zu verlassen
+    this.governor = forced ? null : new QualityGovernor(this.tier, { halfRate: this.mobile });
     this.pixelRatio = this.tierPixelRatio();
     // ?fps: Bildraten-Anzeige; die App ist dann zum Messen über die Konsole als window.app erreichbar
     if (new URLSearchParams(location.search).has('fps')) { this.fpsMeter = createFpsMeter(device.gpu); window.app = this; }
@@ -241,11 +242,11 @@ class App {
     // Schatten des Kaminfeuers, gebackene Kontaktschatten und echte Raumspiegelung
     this.fireLight = room.fireLight;
     this.fireLightBase = room.fireLight.position.clone();
-    this.shadowFlicker = TIERS[this.tier].shadowFlicker;
+    this.shadowFlicker = this.settings().shadowFlicker;
     this.shadowFrame = 0;
     this.optionalLights = room.optionalLights;
     setupFireShadows(renderer, scene, room.fireLight);
-    this.setExtraLights(TIERS[this.tier].extraLights);
+    this.setExtraLights(this.settings().extraLights);
     // schwache Geräte: Kontaktschatten und Raumspiegelung kleiner vorberechnen (Laden geht schneller)
     const light = this.tier === 'low';
     bakeContactShadow(renderer, scene, {
@@ -283,11 +284,11 @@ class App {
     // Günstige Materialien für die niedrige Stufe; Spiegelung und Kontaktschatten sind schon
     // mit den vollen Materialien gerechnet
     this.materials = materialSwitch(scene);
-    this.materials.set(TIERS[this.tier].cheapMaterials);
+    this.materials.set(this.settings().cheapMaterials);
 
     // Nachbearbeitung
     const size = renderer.getDrawingBufferSize(new THREE.Vector2());
-    const rt = new THREE.WebGLRenderTarget(size.x, size.y, { type: THREE.HalfFloatType, samples: TIERS[this.tier].msaa });
+    const rt = new THREE.WebGLRenderTarget(size.x, size.y, { type: THREE.HalfFloatType, samples: this.settings().msaa });
     const composer = (this.composer = new EffectComposer(renderer, rt));
     composer.setPixelRatio(this.pixelRatio);
     composer.setSize(window.innerWidth, window.innerHeight);
@@ -295,7 +296,7 @@ class App {
     this.bloom = new UnrealBloomPass(new THREE.Vector2(window.innerWidth / 2, window.innerHeight / 2), 0.42, 0.5, 0.95);
     // Leuchten unabhängig von der Auflösungsstufe immer gleich fein rechnen (sonst flackern kleine Lichter)
     const bloomSetSize = this.bloom.setSize.bind(this.bloom);
-    this.bloom.setSize = (w, h) => bloomSetSize(...bloomSize(w, h, this.pixelRatio, TIERS[this.tier].bloomScale));
+    this.bloom.setSize = (w, h) => bloomSetSize(...bloomSize(w, h, this.pixelRatio, this.settings().bloomScale));
     composer.addPass(this.bloom);
     composer.addPass(new OutputPass());
     this.finish = new ShaderPass(FinishShader);
@@ -372,6 +373,13 @@ class App {
     }
   }
 
+  // Einstellungen einer Stufe auf diesem Gerät (src/quality.js)
+  settings(name = this.tier) {
+    this.tierCache ||= new Map();
+    if (!this.tierCache.has(name)) this.tierCache.set(name, tierSettings(name, { mobile: this.mobile }));
+    return this.tierCache.get(name);
+  }
+
   // Renderauflösung für die aktuelle Stufe und Fenstergröße
   tierPixelRatio() {
     return pixelRatioFor(this.tier, {
@@ -394,11 +402,11 @@ class App {
   // Licht- und Materialzustand der anderen Stufen kurz einschalten, übersetzen und sofort zurück;
   // dazwischen wird kein Bild gezeigt. Die Programme bleiben am Material zwischengespeichert.
   async precompileTierVariants() {
-    const q = TIERS[this.tier];
+    const q = this.settings();
     const seen = new Set([`${q.extraLights}|${q.cheapMaterials}`]);
     const done = [];
     for (const name of TIER_ORDER) {
-      const v = TIERS[name], key = `${v.extraLights}|${v.cheapMaterials}`;
+      const v = this.settings(name), key = `${v.extraLights}|${v.cheapMaterials}`;
       if (seen.has(key)) continue;
       seen.add(key);
       this.setExtraLights(v.extraLights);
@@ -412,7 +420,7 @@ class App {
 
   // Qualitätsstufe übernehmen
   applyTier(name) {
-    const q = TIERS[name];
+    const q = this.settings(name);
     this.tier = name;
     this.setExtraLights(q.extraLights);
     this.materials.set(q.cheapMaterials);
@@ -1368,18 +1376,22 @@ class App {
   calmThrottled(ts) {
     if (this.state !== this.calmState) { this.calmState = this.state; this.calmSince = ts; }
     const calm = this.state === 'table' || this.state === 'cardOnTable' || this.state === 'armchair';
-    return this.mobile && calm && !this.pointerHeld && ts - this.calmSince > 1500 && ts - this.lastInput > 1500;
+    // Ein Gerät, das knapp über 30 fps schafft, käme gedrosselt nur auf 20–25: dann ungebremst
+    const fits = this.governor ? this.governor.fitsHalfRate : true;
+    return this.mobile && calm && fits && !this.pointerHeld && ts - this.calmSince > 1500 && ts - this.lastInput > 1500;
   }
 
   frame(ts) {
     const menu = this.menuThrottled(ts);
     const throttled = menu || this.calmThrottled(ts);
-    if (!this.pacer.tick(ts, menu ? 1000 / 15 : throttled ? 1000 / 30 : 0)) return;
+    // halber Takt vom Governor (Handys und Tablets, die die volle Rate nicht sicher schaffen)
+    const halved = !!this.governor?.halved;
+    if (!this.pacer.tick(ts, menu ? 1000 / 15 : throttled || halved ? 1000 / 30 : 0)) return;
     this.fpsMeter?.tick(ts, this);
-    // Gedrosselte Bilder nicht als Ruckeln werten; danach kurz neu einschwingen lassen
+    // Beim Wechsel zwischen gedrosselt und ungebremst kurz neu einschwingen lassen (kein Mischfenster)
     if (throttled !== !!this.wasThrottled) {
       this.wasThrottled = throttled;
-      if (!throttled) this.governor?.hold(1);
+      this.governor?.hold(1);
     }
     this.timer.update(ts);
     const rawDt = this.timer.getDelta();
@@ -1436,8 +1448,9 @@ class App {
     this.updateHeatHaze();
     sound.setListener(this.camera);
     this.composer.render(dt);
-    if (this.governor && !this.qualityLocked && !throttled) {
-      const next = this.governor.sample(rawDt);
+    // Gedrosselte Bilder (Ruhe am Platz) prüfen nur, ob der halbe Takt hält
+    if (this.governor && !this.qualityLocked && !menu) {
+      const next = this.governor.sample(rawDt, throttled);
       if (next) this.applyTier(next);
     }
   }
@@ -1469,7 +1482,7 @@ class App {
       if (v.z > 1) { u.uHaze.value = 0; return; } // hinter der Kamera
       x0 = Math.min(x0, v.x); x1 = Math.max(x1, v.x); y0 = Math.min(y0, v.y); y1 = Math.max(y1, v.y);
     }
-    const onScreen = TIERS[this.tier].haze && x1 > -1.2 && x0 < 1.2 && y1 > -1.2 && y0 < 1.2;
+    const onScreen = this.settings().haze && x1 > -1.2 && x0 < 1.2 && y1 > -1.2 && y0 < 1.2;
     u.uHaze.value = onScreen ? Math.min(1, (this.roomK ?? 1) * 1.5) : 0;
     u.uHazeRect.value.set(x0 * 0.5 + 0.5, y0 * 0.5 + 0.5, x1 * 0.5 + 0.5, y1 * 0.5 + 0.5);
   }
@@ -1520,7 +1533,7 @@ function createFpsMeter(gpu) {
       const fps = ((frames - 1) * 1000) / span;
       el.textContent = `${fps.toFixed(0)} fps  Ø ${(span / (frames - 1)).toFixed(1)} ms  max ${worst.toFixed(0)} ms\n`
         + `${app.tier}${app.governor ? '' : ' (fest)'}  ×${app.pixelRatio}  ${size.x}×${size.y}`
-        + `${app.wasThrottled ? '  gedrosselt' : ''}\n${gpu}`;
+        + `${app.wasThrottled ? '  gedrosselt' : app.governor?.halved ? '  halber Takt' : ''}\n${gpu}`;
       start = ts; frames = 1; worst = 0;
     },
   };
