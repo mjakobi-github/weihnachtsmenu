@@ -335,6 +335,7 @@ button { font: inherit; color: inherit; cursor: pointer; }
 }
 .walk-btn.visible { opacity: 1; visibility: visible; transition: opacity .8s ease, visibility 0s; }
 .walk-btn:active { transform: scale(.97); }
+.read-btn { top: calc(env(safe-area-inset-top) + 66px); }
 
 .controls {
   position: fixed;
@@ -459,3 +460,88 @@ body.no-webgl #closeMenuBtn { display: none; }
 .pk.black .pk-label { color: rgba(241, 220, 164, .45); bottom: 6px; }
 /* am Pianino steht der Hinweis über der Klaviatur */
 body.at-piano .hint { bottom: calc(env(safe-area-inset-bottom) + clamp(110px, 26vh, 210px) + 70px); }
+
+/* ------------------------------------------------------------------ Gedichtband */
+.book-screen {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 18px;
+  padding: calc(env(safe-area-inset-top) + 56px) 12px calc(env(safe-area-inset-bottom) + 18px);
+  background: radial-gradient(ellipse at 50% 45%, rgba(10,6,5,.25), rgba(10,6,5,.78));
+  transition: opacity .8s ease, visibility 0s linear .8s;
+  z-index: 20;
+  touch-action: pan-y;
+}
+.book-screen.visible { transition: opacity .8s ease, visibility 0s; }
+.book-spread {
+  display: flex;
+  width: min(calc(100vw - 24px), calc((100dvh - 150px) * 1.42), 920px);
+  aspect-ratio: 1.42;
+  overflow: hidden; /* sonst wächst das Buch mit einem langen Gedicht über das Seitenverhältnis hinaus */
+  filter: drop-shadow(0 24px 50px rgba(0,0,0,.7));
+  transform: translateY(10px) scale(.985);
+  transition: transform 1s cubic-bezier(.2,.7,.2,1);
+}
+.book-screen.visible .book-spread { transform: none; }
+.book-spread.single { width: min(calc(100vw - 24px), calc((100dvh - 150px) * .71), 460px); aspect-ratio: .71; }
+.book-spread.single .book-page.left { display: none; }
+.book-page {
+  position: relative;
+  flex: 1 1 0;
+  min-width: 0;
+  overflow: hidden auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+  padding: clamp(1.4rem, 5vh, 2.6rem) clamp(1.1rem, 4vw, 2.2rem) .8rem;
+  color: var(--ink);
+  background-color: #efe4c8;
+  background-size: cover;
+  font-family: var(--fell);
+  font-size: clamp(.92rem, 2.3vh, 1.12rem);
+  line-height: 1.42;
+  text-align: center;
+  -webkit-user-select: text;
+  user-select: text;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(138,106,44,.5) transparent;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+/* Falzschatten zur Buchmitte hin */
+.book-page.left { box-shadow: inset -26px 0 30px -18px rgba(70,40,15,.55); border-radius: 3px 0 0 3px; }
+.book-page.right { box-shadow: inset 26px 0 30px -18px rgba(70,40,15,.55); border-radius: 0 3px 3px 0; }
+.book-spread.single .book-page.right { box-shadow: inset 14px 0 18px -12px rgba(70,40,15,.5); border-radius: 3px; }
+.book-page.blank { background-color: #e9dcbc; }
+.book-page > * { transition: opacity .28s ease, transform .28s ease; }
+.book-spread.turn-next .book-page > * { opacity: 0; transform: translateX(-10px); }
+.book-spread.turn-prev .book-page > * { opacity: 0; transform: translateX(10px); }
+.book-page h3 {
+  font-family: var(--fell-sc);
+  font-weight: normal;
+  font-size: 1.45em;
+  letter-spacing: .06em;
+  margin: .2em 0 .1em;
+  color: var(--wine);
+}
+.book-page .poet { font-style: italic; color: var(--ink-soft); margin: 0 0 1.3em; }
+.book-page .poem { max-width: 100%; text-align: left; }
+.book-page .stanza { margin: 0 0 .95em; }
+.book-page .ln { display: block; padding-left: 1.2em; text-indent: -1.2em; }
+.book-page .src { font-size: .72em; color: var(--ink-soft); opacity: .8; margin: 1.4em 0 0; }
+.book-page .folio { margin: auto 0 0; padding-top: 1.2em; font-size: .78em; color: var(--ink-soft); }
+.book-page .b-title { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; padding-bottom: 2rem; }
+.book-page .b-kicker { font-family: var(--fell-sc); letter-spacing: .3em; color: var(--ink-soft); margin: 0; }
+.book-page .b-title h2 { font-family: var(--fell-sc); font-weight: normal; font-size: 2.6em; letter-spacing: .08em; color: var(--wine); margin: .1em 0 .3em; }
+.book-page .b-orn { width: 120px; color: #8a6a2c; }
+.book-page .b-sub { font-style: italic; color: var(--ink-soft); margin: .6em 0 0; }
+/* niedrige Bildschirme (Handy quer): breitere Einzelseite, die in sich scrollt */
+@media (max-height: 539px) {
+  .book-screen { padding-top: calc(env(safe-area-inset-top) + 12px); gap: 10px; }
+  .book-spread.single { width: min(calc(100vw - 24px), 560px); height: calc(100dvh - 90px); aspect-ratio: auto; }
+}
+.book-bar { display: flex; align-items: center; gap: 18px; }
+.book-bar .round-btn { width: 40px; height: 40px; font-size: 1.5rem; line-height: 1; font-family: var(--serif); }
+.book-bar .round-btn:disabled { opacity: .3; cursor: default; }

@@ -224,6 +224,8 @@ function book({ w, l, h, leather, title, seed, boards = null, gilt = false, ribb
     const rm = new THREE.Mesh(rg, new THREE.MeshStandardMaterial({ color: ribbon.color, roughness: 0.45, side: THREE.DoubleSide }));
     g.add(rm);
   }
+  // Maße und Materialien für das aufgeschlagene Buch (src/openBook.js)
+  g.userData.book = { w, l, h, t, cover, plain, edge, paper, capMat, ribbonColor: ribbon?.color ?? null };
   return g;
 }
 
@@ -401,7 +403,7 @@ export function buildSideTableDecor({ brassMat, glowTex, light }) {
   const b2 = book({ w: 0.12, l: 0.17, h: 0.026, leather: [92, 26, 20], title: 'GEDICHTE', seed: 33, gilt: true, ribbon: { color: 0x7a1018, drop: 0.034 } });
   b2.position.set(0.045, 0.034, 0.075);
   b2.rotation.y = 0.42;
-  b2.userData.dynamic = true;
+  b2.userData.dynamic = b2.userData.noShadow = b2.userData.noContact = true; // nicht in gebackene Schatten
   group.add(b1, b2);
 
   const lamp = oilLamp({ brassMat, glowTex });

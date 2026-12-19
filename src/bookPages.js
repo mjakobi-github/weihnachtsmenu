@@ -13,8 +13,8 @@ export function pageHTML(page) {
     return `<div class="b-title"><p class="b-kicker">Vier</p><h2>Gedichte</h2>${ORNAMENT}<p class="b-sub">zur Weihnachtszeit</p></div>`;
   }
   const p = POEMS[page - 1];
-  const stanzas = p.stanzas.map((s) => `<p class="stanza">${s.map(esc).join('<br>')}</p>`).join('');
-  return `<h3>${esc(p.title)}</h3><p class="poet">${esc(p.author)}</p>${stanzas}<p class="src">${esc(p.source)}</p><p class="folio">${page}</p>`;
+  const stanzas = p.stanzas.map((s) => `<p class="stanza">${s.map((l) => `<span class="ln">${esc(l)}</span>`).join('')}</p>`).join('');
+  return `<h3>${esc(p.title)}</h3><p class="poet">${esc(p.author)}</p><div class="poem">${stanzas}</div><p class="src">${esc(p.source)}</p><p class="folio">${page}</p>`;
 }
 
 export function firstOfView(page, perView) {

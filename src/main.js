@@ -31,6 +31,8 @@ import { TIERS, QualityGovernor, FramePacer, guessTier, forcedTier, bloomSize, p
 import { WALK, STAND, PIANO_STAND, ARMCHAIR_STAND, move as moveWalk, stepToward, pickFloor, findPath, prepareWalk } from './walk.js';
 import { createKeyboard } from './keyboard.js';
 import { lightCandles } from './candles.js';
+import { buildOpenBook } from './openBook.js';
+import { createBookReader } from './bookReader.js';
 
 // ============================================================================ Gast und Menü
 const params = new URLSearchParams(location.search);
@@ -62,7 +64,7 @@ const $ = (id) => document.getElementById(id);
 const ui = {
   loader: $('loader'), intro: $('intro'), introName: $('introName'), introKicker: $('introKicker'), introNote: $('introNote'), enter: $('enterBtn'), skip: $('skipBtn'),
   hint: $('hint'), controls: $('controls'), music: $('musicBtn'), sound: $('soundBtn'), fs: $('fsBtn'),
-  menu: $('menu'), menuCard: $('menuCard'), closeMenu: $('closeMenuBtn'), walk: $('walkBtn'),
+  menu: $('menu'), menuCard: $('menuCard'), closeMenu: $('closeMenuBtn'), walk: $('walkBtn'), read: $('readBtn'),
 };
 const show = (el, on = true) => el.classList.toggle('visible', on);
 
@@ -440,7 +442,7 @@ class App {
     for (const m of this.pixelRatioTargets) m.uniforms.uPixelRatio.value = this.pixelRatio;
     if (this.state === 'table' || this.state === 'cardOnTable') this.computeSeat();
     if (this.state === 'piano') this.pianoPose = this.computePianoSeat();
-    if (this.state === 'armchair') this.chairPose = this.computeArmchairSeat();
+    if (this.state === 'armchair' || this.state === 'reading') this.chairPose = this.computeArmchairSeat();
   }
 
   // Sitzposition am Tisch; Neigung so, dass der Umschlag im unteren Bilddrittel liegt
@@ -854,11 +856,109 @@ class App {
     this.chairPose = seat;
     this.look.yaw = this.look.tYaw = this.look.pitch = this.look.tPitch = 0;
     this.state = 'armchair';
-    const coarse = window.matchMedia?.('(pointer: coarse)').matches;
-    if (coarse) setHint('Am Feuer ausruhen', 'zum Umsehen wischen');
-    else setHint('Am Feuer ausruhen', 'Maus ziehen zum Umsehen · Esc oder W A S D zum Aufstehen');
+    this.armchairHint();
     clearTimeout(this.roamHintTimer);
     this.roamHintTimer = setTimeout(() => { if (this.state === 'armchair') setHint(''); }, 6000);
+  }
+
+  armchairHint() {
+    const coarse = window.matchMedia?.('(pointer: coarse)').matches;
+    if (coarse) setHint('Am Feuer ausruhen', '„Lesen“ nimmt den Gedichtband vom Tisch · zum Umsehen wischen');
+    else setHint('Am Feuer ausruhen', '„Lesen“ nimmt den Gedichtband vom Tisch · Maus ziehen zum Umsehen · Esc oder W A S D zum Aufstehen');
+  }
+
+  // ---------------------------------------------------------------- Gedichtband
+  // Lage des Bandes vor den Augen: Deckel zur Kamera, Kopf oben, der Falz (center) in Bildmitte
+  // far > 1 rückt es weiter weg (beim Aufklappen, damit die aufsteigende Hälfte nicht vor die Augen schlägt)
+  bookPose(far = 1) {
+    const ob = this.openBookModel;
+    const dist = this.fitDistance(ob.pageRect.w, ob.pageRect.h, 0.8) * far;
+    const p = this.poseInFront(dist);
+    const quat = p.quat.multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), Math.PI / 2));
+    return { pos: p.pos.sub(ob.center.clone().applyQuaternion(quat)), quat };
+  }
+
+  async openBook() {
+    if (this.state !== 'armchair') return;
+    this.state = 'toBook';
+    clearTimeout(this.roamHintTimer);
+    setHint('');
+    const book = this.room.poemBook;
+    if (!this.openBookModel) {
+      this.openBookModel = buildOpenBook(book);
+      this.openBookModel.group.visible = false;
+      this.scene.add(this.openBookModel.group);
+    }
+    const ob = this.openBookModel;
+    this.bookRest = { parent: book.parent, pos: book.position.clone(), quat: book.quaternion.clone() };
+    this.scene.attach(book);
+    // vom Tisch heben und vor die Augen holen, der Blick kehrt dabei zur Mitte zurück
+    const y0 = this.look.tYaw, p0 = this.look.tPitch;
+    const sp = book.position.clone(), sq = book.quaternion.clone();
+    sound.rustle(0.5, 0.06, 3400);
+    await tween(1.2, (k) => {
+      this.look.tYaw = lerp(y0, 0, k);
+      this.look.tPitch = lerp(p0, 0, k);
+      const t = this.bookPose(1.5);
+      book.position.lerpVectors(sp, t.pos, k);
+      book.position.y += Math.sin(k * Math.PI) * 0.05;
+      book.quaternion.slerpQuaternions(sq, t.quat, k);
+    }, ease.inOutCubic);
+    // aufschlagen
+    ob.group.position.copy(book.position);
+    ob.group.quaternion.copy(book.quaternion);
+    ob.setOpen(0);
+    ob.group.visible = true;
+    book.visible = false;
+    sound.rustle(0.6, 0.08, 4200);
+    await tween(0.9, (k) => {
+      const t = this.bookPose(lerp(1.5, 1, k));
+      ob.group.position.copy(t.pos);
+      ob.group.quaternion.copy(t.quat);
+      ob.setOpen(k);
+    }, ease.inOutSine);
+    this.state = 'reading';
+    this.bookSince = performance.now();
+    this.reader.show();
+    setTimeout(() => { if (this.state === 'reading') ob.group.visible = false; }, 900);
+  }
+
+  async closeBook() {
+    if (this.state !== 'reading') return;
+    this.state = 'closingBook';
+    const ob = this.openBookModel, book = this.room.poemBook, rest = this.bookRest;
+    const t0 = this.bookPose();
+    ob.group.position.copy(t0.pos);
+    ob.group.quaternion.copy(t0.quat);
+    ob.setOpen(1);
+    ob.group.visible = true;
+    this.reader.hide();
+    await wait(0.35);
+    sound.rustle(0.5, 0.07, 4000);
+    await tween(0.8, (k) => {
+      const t = this.bookPose(lerp(1, 1.5, k));
+      ob.group.position.copy(t.pos);
+      ob.group.quaternion.copy(t.quat);
+      ob.setOpen(1 - k);
+    }, ease.inOutSine);
+    book.position.copy(ob.group.position);
+    book.quaternion.copy(ob.group.quaternion);
+    book.visible = true;
+    ob.group.visible = false;
+    // zurück an seinen Platz auf dem Stapel
+    rest.parent.updateMatrixWorld();
+    const endPos = rest.parent.localToWorld(rest.pos.clone());
+    const endQuat = rest.parent.getWorldQuaternion(new THREE.Quaternion()).multiply(rest.quat);
+    const sp = book.position.clone(), sq = book.quaternion.clone();
+    await tween(1.2, (k) => {
+      book.position.lerpVectors(sp, endPos, k);
+      book.position.y += Math.sin(k * Math.PI) * 0.05;
+      book.quaternion.slerpQuaternions(sq, endQuat, k);
+    }, ease.inOutCubic);
+    rest.parent.add(book);
+    book.position.copy(rest.pos);
+    book.quaternion.copy(rest.quat);
+    this.state = 'armchair';
   }
 
   async leaveArmchair() {
@@ -1029,6 +1129,8 @@ class App {
   // Knopf oben links: „aufstehen“ am Platz, „zurück zum Platz“ beim Umhergehen
   syncWalkButton() {
     const mode = this.state === 'table' || this.state === 'cardOnTable' || this.state === 'piano' || this.state === 'armchair' ? 'stand' : this.state === 'roaming' ? 'seat' : '';
+    const read = this.state === 'armchair';
+    if (read !== this.readBtnShown) { this.readBtnShown = read; show(ui.read, read); }
     if (mode === this.walkBtnMode) return;
     this.walkBtnMode = mode;
     if (mode) ui.walk.textContent = mode === 'stand' ? 'Aufstehen' : 'Zurück zum Platz';
@@ -1078,9 +1180,15 @@ class App {
     const MOVE_KEYS = ['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'];
     window.addEventListener('keydown', (e) => {
       if (e.code === 'Escape' && this.state === 'piano') { this.leavePiano(); return; }
+      if (this.state === 'reading') {
+        if (e.code === 'Escape') this.closeBook();
+        else if (e.code === 'ArrowLeft' || e.code === 'ArrowRight') { e.preventDefault(); this.reader.turn(e.code === 'ArrowRight' ? 1 : -1); }
+        return;
+      }
+      if (this.state === 'toBook' || this.state === 'closingBook') return;
       if (e.code === 'Escape' && this.state === 'armchair') { this.leaveArmchair(); return; }
       if (!MOVE_KEYS.includes(e.code) || e.metaKey || e.ctrlKey || e.altKey) return;
-      if (e.target instanceof HTMLElement && e.target.closest('input, textarea, select, .menu-screen')) return;
+      if (e.target instanceof HTMLElement && e.target.closest('input, textarea, select, .menu-screen, .book-screen')) return;
       if (this.state === 'table' || this.state === 'cardOnTable') {
         if (e.code === 'ArrowLeft' || e.code === 'ArrowRight') return; // am Platz nur umsehen per Maus
         this.standUp();
@@ -1097,6 +1205,14 @@ class App {
   tap(x, y) {
     const ndc = new THREE.Vector2((x / window.innerWidth) * 2 - 1, -(y / window.innerHeight) * 2 + 1);
     this.raycaster.setFromCamera(ndc, this.camera);
+    if (this.state === 'armchair') {
+      // großzügig: auch knapp neben dem Band zählt
+      const book = this.room.poemBook;
+      const at = book.getWorldPosition(new THREE.Vector3());
+      const near = this.screenDistanceTo(at, x, y) < Math.min(window.innerWidth, window.innerHeight) * 0.12;
+      if (near || this.raycaster.intersectObject(book, true).length) this.openBook();
+      return;
+    }
     if (this.state === 'table') {
       // großzügige Trefferfläche: auch knapp daneben zählt
       const hits = this.raycaster.intersectObject(this.envelope.root, true);
@@ -1126,6 +1242,8 @@ class App {
   }
 
   setupUI() {
+    this.reader = createBookReader({ onClose: () => this.closeBook() });
+    ui.read.addEventListener('click', () => this.openBook());
     // Vollbild: Android/Desktop über die Fullscreen-API (beim iPhone gibt es sie
     // nicht für Seiten – dort hilft nur „Zum Home-Bildschirm“, siehe Manifest)
     const root = document.documentElement;
@@ -1208,6 +1326,7 @@ class App {
   // Bei offener Menükarte (nach dem Aufklappen) liegt die Szene nur unscharf dahinter:
   // dann genügen ~15 Bilder/s, das schont Akku und Wärme
   menuThrottled(ts) {
+    if (this.state === 'reading') return ts - this.bookSince > 1300;
     return (this.state === 'menu' || this.state === 'menu-direct') && ts - this.menuSince > 1300;
   }
 
@@ -1256,7 +1375,7 @@ class App {
       this.cam.pos.copy(this.pianoPose.pos);
       this.cam.yaw = this.pianoPose.yaw;
       this.cam.pitch = this.pianoPose.pitch + Math.sin(t * 0.5) * 0.003;
-    } else if (this.state === 'armchair') {
+    } else if (this.state === 'armchair' || this.state === 'toBook' || this.state === 'reading' || this.state === 'closingBook') {
       this.cam.pos.copy(this.chairPose.pos);
       this.cam.yaw = this.chairPose.yaw;
       this.cam.pitch = this.chairPose.pitch + Math.sin(t * 0.4) * 0.004;

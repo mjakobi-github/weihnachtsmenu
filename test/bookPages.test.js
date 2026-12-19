@@ -6,7 +6,8 @@ test('Titelblatt und vier Gedichtseiten', () => {
   assert.equal(PAGE_COUNT, 5);
   assert.match(pageHTML(0), /Gedichte/);
   assert.match(pageHTML(3), /drauß’/);
-  assert.match(pageHTML(3), /<br>/);
+  // jede Verszeile ein eigenes Element (hängender Einzug, wenn sie umbricht)
+  assert.equal(pageHTML(3).match(/<span class="ln">/g).length, 34);
   for (let i = 0; i < PAGE_COUNT; i++) assert.doesNotMatch(pageHTML(i), /undefined|null/);
 });
 
