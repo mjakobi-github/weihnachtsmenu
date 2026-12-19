@@ -1159,94 +1159,180 @@ export function firTierCanvas() {
   return c;
 }
 
-// Rentiergespann mit Schlitten als Scherenschnitt, fliegt nach rechts.
-// Dunkle Silhouette mit mondhellem Saum, eine warme Laterne am Schlitten.
-export function sleighCanvas() {
-  const W = 1024, H = 256;
-  const c = canvas(W, H);
-  const ctx = c.getContext('2d');
-  const ink = '#070a12';
-  ctx.fillStyle = ink; ctx.strokeStyle = ink;
+// Rentiergespann mit Schlitten als Scherenschnitt, fliegt nach rechts. Ein Galoppsprung in SLEIGH_FRAMES
+// Bildern, untereinander in einem Bild: Beine, Rumpf und Kopf jedes Rentiers schwingen mit eigenem Takt,
+// Leinen und Zügel folgen, die Mütze flattert, die Laterne flackert. Die Silhouette ist fast schwarz,
+// weich gezeichnet, nur die mondzugewandte Oberkante trägt einen feinen hellen Saum.
+// scale verkleinert das ganze Bild (0.5: 512×1024 statt 1024×2048, für schwache Geräte).
+export const SLEIGH_FRAMES = 8;
+export function sleighCanvas({ scale = 1 } = {}) {
+  const W = Math.round(1024 * scale), H = Math.round(256 * scale), N = SLEIGH_FRAMES;
+  const out = canvas(W, H * N);
+  const oc = out.getContext('2d');
+  for (let k = 0; k < N; k++) oc.drawImage(sleighFrame(k / N, W, H, scale), 0, k * H);
+  return out;
+}
+
+function sleighFrame(beat, W, H, scale) {
+  const TAU = Math.PI * 2;
+  const sil = canvas(W, H);
+  const ctx = sil.getContext('2d');
+  ctx.scale(scale, scale); // gezeichnet wird in den Maßen des 1024 × 256 großen Bildes
+  ctx.fillStyle = ctx.strokeStyle = '#000';
   ctx.lineCap = 'round'; ctx.lineJoin = 'round';
-  const deer = (x, y, s, phase) => {
-    ctx.save();
-    ctx.translate(x, y); ctx.scale(s, s);
-    // Rumpf
-    ctx.beginPath(); ctx.ellipse(0, 0, 34, 13, -0.08, 0, Math.PI * 2); ctx.fill();
-    // Hals und Kopf, nach vorn gereckt
-    ctx.beginPath(); ctx.moveTo(24, -6); ctx.quadraticCurveTo(38, -20, 44, -32); ctx.lineTo(52, -30); ctx.quadraticCurveTo(44, -14, 32, 2); ctx.fill();
-    ctx.beginPath(); ctx.ellipse(52, -34, 11, 6, 0.35, 0, Math.PI * 2); ctx.fill();
-    ctx.beginPath(); ctx.moveTo(56, -36); ctx.lineTo(66, -30); ctx.lineTo(60, -28); ctx.fill(); // Maul
-    // Geweih
-    ctx.lineWidth = 2.6;
-    for (const [dx, sp] of [[0, 1], [-5, 0.8]]) {
-      ctx.beginPath(); ctx.moveTo(46 + dx, -38); ctx.quadraticCurveTo(38 + dx, -56, 26 + dx, -62 * sp); ctx.stroke();
-      ctx.beginPath(); ctx.moveTo(42 + dx, -48); ctx.lineTo(48 + dx, -60 * sp); ctx.stroke();
-      ctx.beginPath(); ctx.moveTo(36 + dx, -55 * sp); ctx.lineTo(38 + dx, -66 * sp); ctx.stroke();
-    }
-    // Ohr und Schwanz
-    ctx.beginPath(); ctx.moveTo(44, -36); ctx.lineTo(36, -38); ctx.lineTo(42, -32); ctx.fill();
-    ctx.beginPath(); ctx.moveTo(-32, -6); ctx.lineTo(-42, -12); ctx.lineTo(-34, 0); ctx.fill();
-    // Beine im gestreckten Sprung
-    ctx.lineWidth = 4.2;
-    const leg = (x0, y0, a1, a2) => {
-      const kx = x0 + Math.cos(a1) * 16, ky = y0 + Math.sin(a1) * 16;
-      ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(kx, ky); ctx.lineTo(kx + Math.cos(a2) * 15, ky + Math.sin(a2) * 15); ctx.stroke();
-    };
-    const p = phase;
-    leg(24, 6, 0.5 + p, -0.2 + p); leg(18, 8, 0.8 + p, 0.2 + p);
-    leg(-24, 6, 2.6 - p, 2.9 - p); leg(-18, 8, 2.3 - p, 2.6 - p);
-    ctx.restore();
+  const seg = (x0, y0, a, len) => [x0 + Math.sin(a) * len, y0 + Math.cos(a) * len];
+  // Bein aus zwei sich verjüngenden Gliedern und Huf; Winkel von der Senkrechten, positiv nach vorn
+  const leg = (x0, y0, a1, a2, l1, l2) => {
+    const [kx, ky] = seg(x0, y0, a1, l1), [hx, hy] = seg(kx, ky, a2, l2);
+    ctx.lineWidth = 6.4; ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(kx, ky); ctx.stroke();
+    ctx.lineWidth = 3.4; ctx.beginPath(); ctx.moveTo(kx, ky); ctx.lineTo(hx, hy); ctx.stroke();
+    ctx.beginPath(); ctx.ellipse(hx, hy, 2.4, 1.8, a2, 0, TAU); ctx.fill();
   };
-  // Gespann von hinten nach vorn, leicht ansteigend
-  const team = [[350, 150, 1.15, 0], [480, 141, 1.15, 0.25], [610, 132, 1.15, 0.05], [740, 123, 1.15, 0.3]];
-  // Zügel und Zuggeschirr
-  ctx.lineWidth = 1.6;
-  ctx.beginPath(); ctx.moveTo(206, 150); for (const [x, y] of team) ctx.lineTo(x + 20, y - 2); ctx.stroke();
-  ctx.beginPath(); ctx.moveTo(186, 120); ctx.quadraticCurveTo(470, 128, 790, 92); ctx.stroke();
-  for (const d of team) deer(...d);
+  // Ein Rentier im fliegenden Galopp; phase 0..1 über einen Sprung. Gibt Brust- und Zaumpunkt zurück.
+  const deer = (x, y, s, phase) => {
+    const f = TAU * phase;
+    const bob = -3.2 * Math.cos(f), pitch = 0.07 * Math.sin(f), nod = 0.12 * Math.sin(f + 0.9);
+    ctx.save();
+    ctx.translate(x, y + bob); ctx.rotate(pitch); ctx.scale(s, s);
+    // Beine: Vorder- und Hinterbeine gegenläufig, das jeweils ferne Paar etwas versetzt
+    for (const off of [0.11, 0]) {
+      const ff = f + off * TAU, fh = ff + Math.PI;
+      const fa = 0.15 + 0.75 * Math.sin(ff), fflex = 1.7 * Math.max(0, Math.cos(ff)) ** 1.4;
+      leg(19 - off * 20, 4, fa, fa - fflex, 15, 16);
+      const ha = -0.4 + 0.75 * Math.sin(fh), hflex = 0.45 + 1.1 * Math.max(0, Math.cos(fh)) ** 1.4;
+      leg(-24 + off * 20, 2, ha, ha + hflex, 16, 16);
+    }
+    // Rumpf: Kruppe, Rücken, Widerrist, tiefe Brust, eingezogener Bauch
+    ctx.beginPath();
+    ctx.moveTo(-36, -4);
+    ctx.bezierCurveTo(-36, -14, -22, -15, -6, -13);
+    ctx.bezierCurveTo(8, -12, 18, -15, 26, -12);
+    ctx.bezierCurveTo(36, -8, 36, 6, 26, 11);
+    ctx.bezierCurveTo(14, 14, 2, 9, -10, 9);
+    ctx.bezierCurveTo(-24, 10, -36, 8, -36, -4);
+    ctx.fill();
+    // Stummelschwanz, hell aufgestellt
+    ctx.beginPath(); ctx.moveTo(-34, -10); ctx.quadraticCurveTo(-43, -15, -42, -9); ctx.quadraticCurveTo(-40, -6, -34, -5); ctx.fill();
+    // Hals und Kopf, nickend nach vorn gereckt
+    ctx.save();
+    ctx.translate(24, -6); ctx.rotate(nod);
+    ctx.beginPath();
+    ctx.moveTo(-8, -6); ctx.bezierCurveTo(0, -14, 8, -22, 13, -31);
+    ctx.lineTo(27, -25); ctx.bezierCurveTo(20, -20, 16, -10, 12, 6);
+    ctx.lineTo(0, 10); ctx.fill();
+    // Kopf mit schmaler Schnauze
+    ctx.beginPath();
+    ctx.moveTo(13, -33); ctx.bezierCurveTo(18, -38, 26, -37, 32, -32);
+    ctx.lineTo(42, -27); ctx.bezierCurveTo(44, -25, 42, -22, 39, -22);
+    ctx.bezierCurveTo(31, -22, 24, -21, 19, -22); ctx.bezierCurveTo(14, -24, 11, -29, 13, -33);
+    ctx.fill();
+    // Ohr
+    ctx.beginPath(); ctx.moveTo(17, -34); ctx.quadraticCurveTo(9, -40, 6, -38); ctx.quadraticCurveTo(10, -33, 16, -31); ctx.fill();
+    // Geweih: zwei Stangen mit Enden, nach hinten oben geschwungen, zur Spitze dünner
+    for (const [dx, sp] of [[0, 1], [-4, 0.85]]) {
+      const bx = 20 + dx, by = -36;
+      ctx.lineWidth = 2.4;
+      ctx.beginPath(); ctx.moveTo(bx, by); ctx.bezierCurveTo(bx - 2, by - 12 * sp, bx - 8, by - 20 * sp, bx - 18, by - 26 * sp); ctx.stroke();
+      ctx.lineWidth = 1.6;
+      ctx.beginPath(); ctx.moveTo(bx - 18, by - 26 * sp); ctx.quadraticCurveTo(bx - 24, by - 28 * sp, bx - 27, by - 25 * sp); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(bx - 2, by - 8 * sp); ctx.quadraticCurveTo(bx + 5, by - 12 * sp, bx + 6, by - 18 * sp); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(bx - 6, by - 17 * sp); ctx.lineTo(bx - 3, by - 27 * sp); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(bx - 12, by - 22 * sp); ctx.lineTo(bx - 11, by - 32 * sp); ctx.stroke();
+    }
+    ctx.restore();
+    ctx.restore();
+    // Punkte im Bild: Brustgeschirr und Zaum
+    const pt = (lx, ly) => {
+      const c = Math.cos(pitch), sn = Math.sin(pitch);
+      return [x + s * (lx * c - ly * sn), y + bob + s * (lx * sn + ly * c)];
+    };
+    const nc = Math.cos(nod), ns = Math.sin(nod);
+    return { chest: pt(30, 0), bridle: pt(24 + 30 * nc + 25 * ns, -6 + 30 * ns - 25 * nc) };
+  };
+  // Gespann von hinten nach vorn, leicht ansteigend, jedes Tier im eigenen Takt
+  const team = [[338, 154, 1.2, 0.0], [468, 145, 1.2, 0.31], [598, 136, 1.2, 0.58], [728, 127, 1.2, 0.83]];
+  const pts = team.map(([x, y, s, p]) => deer(x, y, s, (beat + p) % 1));
+  // Zugleine von der Schlittenspitze durch die Brustgeschirre
+  ctx.lineWidth = 1.5;
+  ctx.beginPath(); ctx.moveTo(214, 150);
+  for (const { chest } of pts) ctx.lineTo(chest[0], chest[1]);
+  ctx.stroke();
   // Schlitten
+  const bob = 1.4 * Math.sin(TAU * beat);
   ctx.save();
-  ctx.translate(150, 160);
-  // Kufe mit Schnecke vorn
-  ctx.lineWidth = 4;
-  ctx.beginPath(); ctx.moveTo(-92, 24); ctx.lineTo(48, 24); ctx.bezierCurveTo(78, 24, 86, 4, 70, -4); ctx.bezierCurveTo(60, -9, 54, 2, 62, 6); ctx.stroke();
-  for (const x of [-64, -8, 36]) { ctx.beginPath(); ctx.moveTo(x, 24); ctx.lineTo(x + 4, 8); ctx.stroke(); }
-  // Kasten mit hoher, geschwungener Rückwand
+  ctx.translate(150, 160 + bob);
+  // Kufe mit Schnecke vorn, dünne Streben
+  ctx.lineWidth = 3.2;
+  ctx.beginPath(); ctx.moveTo(-96, 24); ctx.lineTo(46, 24); ctx.bezierCurveTo(76, 24, 86, 6, 72, -4); ctx.bezierCurveTo(62, -10, 54, 0, 62, 5); ctx.stroke();
+  ctx.lineWidth = 2.4;
+  for (const x of [-70, -30, 10, 36]) { ctx.beginPath(); ctx.moveTo(x, 24); ctx.lineTo(x + 3, 9); ctx.stroke(); }
+  ctx.beginPath(); ctx.moveTo(-96, 24); ctx.quadraticCurveTo(-106, 22, -104, 14); ctx.stroke();
+  // Kasten mit hoher, geschwungener Rückwand und eingerollter Vorderkante
   ctx.beginPath();
-  ctx.moveTo(-96, -34); ctx.bezierCurveTo(-104, -6, -96, 8, -84, 10); ctx.lineTo(40, 10);
-  ctx.bezierCurveTo(56, 10, 62, -4, 58, -14); ctx.bezierCurveTo(50, -10, 34, -8, 20, -10);
-  ctx.lineTo(-62, -12); ctx.bezierCurveTo(-70, -26, -80, -38, -96, -34); ctx.fill();
-  // Geschenkesack
-  ctx.beginPath(); ctx.moveTo(-90, -30); ctx.bezierCurveTo(-110, -60, -86, -86, -64, -78); ctx.bezierCurveTo(-52, -74, -46, -52, -54, -14); ctx.lineTo(-86, -14); ctx.fill();
-  ctx.beginPath(); ctx.moveTo(-70, -78); ctx.lineTo(-74, -92); ctx.lineTo(-62, -84); ctx.fill();
-  // Fahrer mit Zipfelmütze, Arme zu den Zügeln
-  ctx.beginPath(); ctx.ellipse(-22, -30, 22, 24, 0, 0, Math.PI * 2); ctx.fill();
-  ctx.beginPath(); ctx.arc(-16, -62, 12, 0, Math.PI * 2); ctx.fill();
-  ctx.beginPath(); ctx.moveTo(-28, -68); ctx.quadraticCurveTo(-20, -86, -40, -94); ctx.quadraticCurveTo(-24, -80, -6, -70); ctx.fill();
-  ctx.beginPath(); ctx.arc(-41, -95, 4, 0, Math.PI * 2); ctx.fill();
-  ctx.lineWidth = 7;
-  ctx.beginPath(); ctx.moveTo(-10, -38); ctx.quadraticCurveTo(14, -36, 34, -42); ctx.stroke();
+  ctx.moveTo(-98, -40); ctx.bezierCurveTo(-108, -12, -100, 10, -84, 11); ctx.lineTo(36, 11);
+  ctx.bezierCurveTo(56, 11, 66, -2, 62, -16); ctx.bezierCurveTo(58, -24, 48, -22, 50, -15);
+  ctx.bezierCurveTo(44, -10, 30, -9, 18, -10);
+  ctx.lineTo(-60, -12); ctx.bezierCurveTo(-68, -28, -80, -46, -98, -40); ctx.fill();
+  // Geschenkesack, wippt nach
+  ctx.save(); ctx.translate(-70, -14); ctx.rotate(0.05 * Math.sin(TAU * beat - 0.8));
+  ctx.beginPath(); ctx.moveTo(-18, -12); ctx.bezierCurveTo(-36, -44, -20, -70, 2, -66); ctx.bezierCurveTo(16, -62, 22, -40, 16, 0); ctx.lineTo(-16, 0); ctx.fill();
+  ctx.beginPath(); ctx.moveTo(-2, -64); ctx.lineTo(-8, -78); ctx.lineTo(4, -72); ctx.lineTo(8, -80); ctx.lineTo(6, -64); ctx.fill();
   ctx.restore();
-  // mondheller Saum: Silhouette nach oben links versetzt hell nachzeichnen, dann die Silhouette darüber
+  // Fahrer: Mantel, Kapuzenkragen, Bart, Mütze mit flatterndem Zipfel, Arme zu den Zügeln
+  ctx.beginPath();
+  ctx.moveTo(-44, -10); ctx.bezierCurveTo(-48, -40, -36, -56, -20, -56);
+  ctx.bezierCurveTo(-4, -56, 6, -44, 4, -26); ctx.bezierCurveTo(2, -16, 0, -12, -2, -10); ctx.fill();
+  ctx.beginPath(); ctx.arc(-14, -64, 11, 0, TAU); ctx.fill();
+  ctx.beginPath(); ctx.moveTo(-6, -62); ctx.bezierCurveTo(4, -58, 4, -46, -6, -42); ctx.lineTo(-14, -54); ctx.fill(); // Bart
+  const flap = Math.sin(TAU * beat * 2) * 0.5 + Math.sin(TAU * beat + 1) * 0.3;
+  ctx.beginPath(); ctx.moveTo(-26, -68); ctx.quadraticCurveTo(-18, -84, -2, -72);
+  ctx.quadraticCurveTo(-24, -84, -40, -88 + 4 * flap); ctx.quadraticCurveTo(-34, -78, -26, -68); ctx.fill();
+  ctx.beginPath(); ctx.arc(-42, -88 + 4 * flap, 4.2, 0, TAU); ctx.fill();
+  const hx = 34, hy = -40 + 2.5 * Math.sin(TAU * beat + 0.5);
+  ctx.lineWidth = 7;
+  ctx.beginPath(); ctx.moveTo(-10, -42); ctx.quadraticCurveTo(12, -36, hx, hy); ctx.stroke();
+  ctx.lineWidth = 6;
+  ctx.beginPath(); ctx.moveTo(-14, -36); ctx.quadraticCurveTo(10, -28, hx - 2, hy + 6); ctx.stroke();
+  ctx.restore();
+  // Zügel von den Händen zum Zaum des vordersten Tieres, über die Rücken durchhängend
+  ctx.lineWidth = 1.2;
+  let [px, py] = [150 + hx, 160 + bob + hy];
+  ctx.beginPath(); ctx.moveTo(px, py);
+  for (const { bridle: [bx, by] } of pts) {
+    ctx.quadraticCurveTo((px + bx) / 2, Math.max(py, by) + 7, bx, by);
+    [px, py] = [bx, by];
+  }
+  ctx.stroke();
+  // Mondheller Saum: nur wo die Silhouette nach oben links an den Himmel grenzt
   const rim = canvas(W, H), rc = rim.getContext('2d');
-  rc.drawImage(c, 0, 0);
+  rc.drawImage(sil, 0, 0);
+  rc.globalCompositeOperation = 'destination-out';
+  rc.drawImage(sil, 1.6 * scale, 2 * scale);
   rc.globalCompositeOperation = 'source-in';
-  rc.fillStyle = 'rgba(190,206,240,1)';
+  rc.fillStyle = 'rgb(176,194,232)';
   rc.fillRect(0, 0, W, H);
-  const body = canvas(W, H);
-  body.getContext('2d').drawImage(c, 0, 0);
-  ctx.clearRect(0, 0, W, H);
-  ctx.drawImage(rim, -2.5, -3);
-  ctx.drawImage(body, 0, 0);
-  // Laterne vorn am Schlitten
-  const lx = 222, ly = 150;
-  const lg = ctx.createRadialGradient(lx, ly, 0, lx, ly, 26);
-  lg.addColorStop(0, 'rgba(255,225,160,1)');
-  lg.addColorStop(0.2, 'rgba(255,180,90,0.7)');
+  // Zusammensetzen: tiefblaue, weich gezeichnete Silhouette, darüber der feine Saum
+  const c = canvas(W, H), g = c.getContext('2d');
+  const body = canvas(W, H), bc = body.getContext('2d');
+  bc.drawImage(sil, 0, 0);
+  bc.globalCompositeOperation = 'source-in';
+  bc.fillStyle = '#05070e';
+  bc.fillRect(0, 0, W, H);
+  g.filter = `blur(${0.6 * scale}px)`;
+  g.drawImage(body, 0, 0);
+  g.globalAlpha = 0.55;
+  g.drawImage(rim, 0, 0);
+  g.globalAlpha = 1;
+  g.filter = 'none';
+  g.scale(scale, scale);
+  // Laterne vorn am Schlitten, flackernd
+  const lx = 222, ly = 150 + bob, lr = 22 + 3 * Math.sin(TAU * beat * 3 + 0.4);
+  const lg = g.createRadialGradient(lx, ly, 0, lx, ly, lr);
+  lg.addColorStop(0, 'rgba(255,228,170,1)');
+  lg.addColorStop(0.18, 'rgba(255,182,92,0.7)');
   lg.addColorStop(1, 'rgba(255,150,60,0)');
-  ctx.fillStyle = lg;
-  ctx.beginPath(); ctx.arc(lx, ly, 26, 0, Math.PI * 2); ctx.fill();
+  g.fillStyle = lg;
+  g.beginPath(); g.arc(lx, ly, lr, 0, TAU); g.fill();
   return c;
 }
 

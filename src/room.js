@@ -28,7 +28,7 @@ export const SIDEBOARD_AT = { z: 2.6 };
 
 
 export function buildRoom(ctx) {
-  const { scene, pixelRatio, guestName = '' } = ctx;
+  const { scene, pixelRatio, guestName = '', lowDetail = false } = ctx;
   const updaters = [];
   const glowTex = T.toTexture(T.glowCanvas(), { srgb: false });
 
@@ -546,9 +546,13 @@ export function buildRoom(ctx) {
   }
   // Rentierschlitten: fliegt einmal langsam vor dem Nachthimmel vorbei (gestartet von main.js),
   // hinter sich eine feine goldene Funkenspur
+  // Die Textur hält einen Galoppsprung in T.SLEIGH_FRAMES Bildern untereinander; gezeigt wird je eines
   const sleighW = 2.3;
+  const sleighTex = T.toTexture(T.sleighCanvas({ scale: lowDetail ? 0.5 : 1 }));
+  sleighTex.repeat.set(1, 1 / T.SLEIGH_FRAMES);
+  const GALLOP = 1.7; // Sprünge pro Sekunde
   const sleigh = new THREE.Mesh(new THREE.PlaneGeometry(sleighW, sleighW / 4),
-    new THREE.MeshBasicMaterial({ map: T.toTexture(T.sleighCanvas()), transparent: true, depthWrite: false, fog: false }));
+    new THREE.MeshBasicMaterial({ map: sleighTex, transparent: true, depthWrite: false, fog: false }));
   sleigh.rotation.y = -Math.PI / 2;
   sleigh.visible = false;
   const SPARKS = 90, sparkLife = 2.6;
@@ -580,6 +584,8 @@ export function buildRoom(ctx) {
       const y = Math.min(flight.y0 + flight.slope * (flight.z - flight.z0), 5.6);
       sleigh.position.set(SKY_X, y + Math.sin(t * 1.4) * 0.04, flight.z);
       sleigh.rotation.x = Math.sin(t * 1.4 + 0.8) * 0.03;
+      const frame = Math.floor(flight.age * GALLOP * T.SLEIGH_FRAMES) % T.SLEIGH_FRAMES;
+      sleighTex.offset.y = 1 - (frame + 1) / T.SLEIGH_FRAMES;
       // Funken an der Schlittenkufe ausstoßen
       for (flight.emit += dt * 30; flight.emit >= 1; flight.emit--) {
         const i = flight.next; flight.next = (i + 1) % SPARKS;
@@ -847,6 +853,8 @@ export function buildRoom(ctx) {
     // Fenstermitte (für den Blicktest) und der Start des Schlittenflugs
     windowCenter: new THREE.Vector3(ROOM.w / 2, winCenterY, winCenterZ),
     flySleigh: flyFrom,
+    // bis zum Flug unsichtbar und damit beim Vorübersetzen übergangen: main.js lädt sie vorab hoch
+    sleighTexture: sleighTex,
   };
 }
 

@@ -214,7 +214,9 @@ class App {
     scene.environment = pmrem.fromScene(envScene, 0.04).texture;
     scene.environmentIntensity = 0.6;
 
-    const room = (this.room = buildRoom({ scene, pixelRatio: this.pixelRatio, guestName }));
+    const room = (this.room = buildRoom({ scene, pixelRatio: this.pixelRatio, guestName, lowDetail: this.tier === 'low' }));
+    // Die Schlittentextur jetzt zur Grafikkarte schicken, sonst ruckelt es, wenn das Gespann erscheint
+    renderer.initTexture(room.sleighTexture);
     // Flurlicht und Handlicht sind dasselbe Licht: jedes Punktlicht kostet auf schwachen Geräten
     // spürbar, auch mit Stärke 0, und ein zusätzliches oder wegfallendes Licht erzwingt neue
     // Shader. Ist die Tür hinter dem Gast zu, wird das Flurlicht zum Licht „aus der Hand“.
