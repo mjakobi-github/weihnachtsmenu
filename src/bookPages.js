@@ -1,0 +1,29 @@
+// Seiten des Gedichtbands und Blättern: Seite 0 ist das Titelblatt, danach je Seite ein Gedicht.
+// Als Doppelseite steht das Titelblatt rechts allein (links der Vorsatz), wie in einem echten Buch;
+// eine Ansicht wird durch ihre linke Seite bezeichnet (-1 = Vorsatz).
+import { POEMS } from './poems.js';
+import { esc } from './menuCard.js';
+
+export const PAGE_COUNT = POEMS.length + 1;
+
+const ORNAMENT = `<svg class="b-orn" viewBox="0 0 120 16" fill="none" stroke="currentColor" stroke-width="1" stroke-linecap="round"><path d="M50 8c-8-5-14 5-22 0H4M70 8c8-5 14 5 22 0h24"/><path d="M60 3l4 5-4 5-4-5z" fill="currentColor"/></svg>`;
+
+export function pageHTML(page) {
+  if (page === 0) {
+    return `<div class="b-title"><p class="b-kicker">Vier</p><h2>Gedichte</h2>${ORNAMENT}<p class="b-sub">zur Weihnachtszeit</p></div>`;
+  }
+  const p = POEMS[page - 1];
+  const stanzas = p.stanzas.map((s) => `<p class="stanza">${s.map(esc).join('<br>')}</p>`).join('');
+  return `<h3>${esc(p.title)}</h3><p class="poet">${esc(p.author)}</p>${stanzas}<p class="src">${esc(p.source)}</p><p class="folio">${page}</p>`;
+}
+
+export function firstOfView(page, perView) {
+  if (perView === 1) return page;
+  return page % 2 === 0 ? page - 1 : page;
+}
+
+export function step(view, dir, perView) {
+  const first = perView === 1 ? 0 : -1;
+  const last = firstOfView(PAGE_COUNT - 1, perView);
+  return Math.min(last, Math.max(first, view + dir * perView));
+}
