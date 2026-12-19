@@ -185,8 +185,9 @@ class App {
     const device = deviceInfo(renderer);
     this.mobile = device.mobile;
     this.tier = forced || guessTier(device);
-    // Handys und Tablets dürfen auf einen gleichmäßigen halben Takt ausweichen, statt die Stufe zu verlassen
-    this.governor = forced ? null : new QualityGovernor(this.tier, { halfRate: this.mobile });
+    // Handys und Tablets dürfen auf einen gleichmäßigen halben Takt ausweichen, statt die Stufe zu verlassen;
+    // Rechner, die die mittlere Stufe nicht schaffen, rechnen sie im Sparmodus wie Handys (src/quality.js)
+    this.governor = forced ? null : new QualityGovernor(this.tier, { halfRate: this.mobile, lean: !this.mobile });
     this.pixelRatio = this.tierPixelRatio();
     // ?fps: Bildraten-Anzeige; die App ist dann zum Messen über die Konsole als window.app erreichbar
     if (new URLSearchParams(location.search).has('fps')) { this.fpsMeter = createFpsMeter(device.gpu); window.app = this; this.bakedUniforms = bakedUniforms; }
@@ -392,17 +393,19 @@ class App {
     }
   }
 
-  // Einstellungen einer Stufe auf diesem Gerät (src/quality.js)
-  settings(name = this.tier) {
+  // Einstellungen einer Stufe auf diesem Gerät (src/quality.js), im Sparmodus oder ohne
+  settings(name = this.tier, lean = !!this.governor?.lean) {
     this.tierCache ||= new Map();
-    if (!this.tierCache.has(name)) this.tierCache.set(name, tierSettings(name, { mobile: this.mobile }));
-    return this.tierCache.get(name);
+    const id = `${name}|${lean}`;
+    if (!this.tierCache.has(id)) this.tierCache.set(id, tierSettings(name, { mobile: this.mobile, lean }));
+    return this.tierCache.get(id);
   }
 
   // Renderauflösung für die aktuelle Stufe und Fenstergröße
   tierPixelRatio() {
     return pixelRatioFor(this.tier, {
       dpr: window.devicePixelRatio || 1, width: window.innerWidth, height: window.innerHeight, mobile: this.mobile,
+      settings: this.settings(),
     });
   }
 
@@ -425,8 +428,9 @@ class App {
     const key = (v) => `${v.extraLights}|${v.fireShadow}|${v.cheapMaterials}`;
     const seen = new Set([key(q)]);
     const done = [];
-    for (const name of TIER_ORDER) {
-      const v = this.settings(name);
+    const variants = TIER_ORDER.map((name) => this.settings(name, false));
+    if (this.governor?.opts.canLean) variants.push(...TIER_ORDER.map((name) => this.settings(name, true)));
+    for (const v of variants) {
       if (seen.has(key(v))) continue;
       seen.add(key(v));
       this.setExtraLights(v.extraLights);
@@ -1558,7 +1562,7 @@ function createFpsMeter(gpu) {
       const fps = ((frames - 1) * 1000) / span;
       el.textContent = `${fps.toFixed(0)} fps  Ø ${(span / (frames - 1)).toFixed(1)} ms  max ${worst.toFixed(0)} ms\n`
         + `${app.tier}${app.governor ? '' : ' (fest)'}  ×${app.pixelRatio}  ${size.x}×${size.y}`
-        + `${app.wasThrottled ? '  gedrosselt' : app.governor?.halved ? '  halber Takt' : ''}\n${gpu}`;
+        + `${app.governor?.lean ? '  sparsam' : ''}${app.wasThrottled ? '  gedrosselt' : app.governor?.halved ? '  halber Takt' : ''}\n${gpu}`;
       start = ts; frames = 1; worst = 0;
     },
   };

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { QualityGovernor, FramePacer, guessTier, forcedTier, bloomSize, pixelRatioFor, tierSettings, TIERS } from '../src/quality.js';
+import { QualityGovernor, FramePacer, guessTier, forcedTier, bloomSize, pixelRatioFor, tierSettings, TIERS, LEAN_TIERS } from '../src/quality.js';
 
 // n Sekunden lang Bilder mit fester Dauer einspeisen; liefert alle Stufenwechsel
 function run(g, seconds, dt) {
@@ -240,4 +240,62 @@ test('Drosselung beim Menü: etwa 15 Bilder/s, unabhängig von der Bildwiederhol
     const n = pace(new FramePacer(), hz, 3, 1000 / 15);
     assert.ok(n >= 14 && n <= 16, `${hz} Hz → ${n}`);
   }
+});
+
+// Bildzeit je Stufe wie gemessen auf einem Rechner mit Intel HD Graphics 620
+function laptop(g) {
+  if (g.tier === 'high') return 0.080;
+  if (g.tier === 'mid') return g.lean ? 0.024 : 0.059;
+  return 0.017;
+}
+function runLaptop(g, seconds, work = laptop) {
+  const changes = [];
+  for (let t = 0; t < seconds;) {
+    const w = work(g);
+    const dt = g.halved ? Math.max(w, 1 / 30) : Math.max(w, 1 / 60);
+    const r = g.sample(dt);
+    if (r) changes.push(r);
+    t += dt;
+  }
+  return changes;
+}
+
+test('Sparmodus: schwacher Rechner bleibt in der mittleren Stufe und rendert gleichmäßig mit halbem Takt', () => {
+  const g = new QualityGovernor('high', { lean: true });
+  assert.deepEqual(runLaptop(g, 60), ['mid', 'mid']);
+  assert.equal(g.tier, 'mid');
+  assert.equal(g.lean, true);
+  assert.equal(g.halved, true);
+});
+
+test('Sparmodus: hält auch er den halben Takt nicht, geht es in die niedrige Stufe', () => {
+  const g = new QualityGovernor('mid', { lean: true });
+  // ein Aufstiegsversuch, danach ist die mittlere Stufe gesperrt
+  assert.deepEqual(runLaptop(g, 60, (x) => (x.tier === 'low' ? 0.017 : 0.045)), ['mid', 'low', 'mid', 'low']);
+  assert.equal(g.tier, 'low');
+  assert.equal(g.lean, true);
+});
+
+test('Sparmodus: ohne die Option steigt der Rechner wie bisher ab', () => {
+  const g = new QualityGovernor('high');
+  assert.deepEqual(runLaptop(g, 60), ['mid', 'low', 'mid', 'low']);
+  assert.equal(g.tier, 'low');
+  assert.equal(g.lean, false);
+});
+
+test('Sparmodus: Einstellungen wie auf Handys, mittlere Stufe mit begrenzter Bildpunktzahl', () => {
+  const mid = tierSettings('mid', { lean: true });
+  assert.equal(mid.msaa, 0);
+  assert.equal(mid.cheapMaterials, true);
+  assert.equal(mid.fireShadow, true);
+  assert.equal(mid.maxPixels, LEAN_TIERS.mid.maxPixels);
+  assert.equal(tierSettings('high', { lean: true }).msaa, 2);
+  assert.equal(tierSettings('mid'), TIERS.mid);
+  // Vollbild 1920 × 1080: Auflösung so weit gesenkt, dass höchstens die Obergrenze gerendert wird,
+  // noch schärfer als in der niedrigen Stufe
+  const pr = pixelRatioFor('mid', { dpr: 1, width: 1920, height: 1080, settings: mid });
+  assert.ok(1920 * 1080 * pr * pr <= LEAN_TIERS.mid.maxPixels);
+  assert.ok(pr > pixelRatioFor('low', { dpr: 1, width: 1920, height: 1080 }));
+  assert.equal(pixelRatioFor('mid', { dpr: 1, width: 1580, height: 790, settings: mid }), 0.74);
+  assert.equal(pixelRatioFor('mid', { dpr: 1, width: 1920, height: 1080 }), 1);
 });

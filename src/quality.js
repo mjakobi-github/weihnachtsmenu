@@ -26,8 +26,20 @@ export const MOBILE_TIERS = {
   low: {},
 };
 
+// Sparmodus für Rechner mit schwacher Grafik, die die mittlere Stufe nicht flüssig schaffen: dieselben
+// Abweichungen wie auf Handys und Tablets, dazu in der mittleren Stufe höchstens ~700 000 Bildpunkte,
+// und ein gleichmäßiger halber Takt ist erlaubt (QualityGovernor, Option lean). Gemessen mit Intel HD
+// Graphics 620 in einem Fenster von 1580 × 790: mittlere Stufe 59 ms je Bild, im Sparmodus 24 ms; die
+// niedrige Stufe ist mit 17 ms kaum schneller, aber deutlich unschärfer und ohne Feuerschatten.
+export const LEAN_TIERS = {
+  high: MOBILE_TIERS.high,
+  mid: { ...MOBILE_TIERS.mid, maxPixels: 700_000 },
+  low: MOBILE_TIERS.low,
+};
+
 // Einstellungen einer Stufe für dieses Gerät
-export function tierSettings(name, { mobile = false } = {}) {
+export function tierSettings(name, { mobile = false, lean = false } = {}) {
+  if (lean) return { ...TIERS[name], ...LEAN_TIERS[name] };
   return mobile ? { ...TIERS[name], ...MOBILE_TIERS[name] } : TIERS[name];
 }
 
@@ -37,9 +49,10 @@ export const MOBILE_MAX_PIXEL_RATIO = 1.5;
 
 const WEAK_GPU = /mali-[4t]|mali-g(31|51|52|57)\b|adreno\D*[3-5]\d\d\b|adreno\D*6[01]\d\b|powervr|swiftshader|llvmpipe|software/i;
 
-// Renderauflösung für eine Stufe: Gerätewert, gedeckelt durch Stufe, Handy-Grenze und Bildpunktzahl
-export function pixelRatioFor(tier, { dpr = 1, width = 1, height = 1, mobile = false } = {}) {
-  const q = TIERS[tier];
+// Renderauflösung für eine Stufe: Gerätewert, gedeckelt durch Stufe, Handy-Grenze und Bildpunktzahl.
+// settings: die Einstellungen der Stufe für dieses Gerät (tierSettings), sonst die allgemeinen
+export function pixelRatioFor(tier, { dpr = 1, width = 1, height = 1, mobile = false, settings } = {}) {
+  const q = settings || TIERS[tier];
   let pr = Math.min(dpr, q.maxPixelRatio, mobile ? MOBILE_MAX_PIXEL_RATIO : Infinity);
   const px = width * height * pr * pr;
   if (px > q.maxPixels) pr *= Math.sqrt(q.maxPixels / px);
@@ -81,13 +94,19 @@ export function forcedTier(search = '') {
 // wieder ungebremst gerendert.
 // Gedrosselt lässt sich keine Reserve messen; deshalb wird alle ~30 s ein Fenster lang ungebremst
 // probiert, ob die volle Rate wieder geht. Aufgestiegen wird nur aus der vollen Rate.
+//
+// Mit lean (Rechner) wird beim ersten Abstieg aus der mittleren Stufe stattdessen der Sparmodus
+// eingeschaltet (`lean`, LEAN_TIERS): die Stufe bleibt, ab dann gilt der halbe Takt wie mit halfRate.
+// sample() liefert dabei die unveränderte Stufe, damit ihre Einstellungen neu übernommen werden.
 export class QualityGovernor {
   constructor(tier, {
     window = 2, slow = 1 / 40, fast = 1 / 56, upAfter = 3,
     halfRate = false, halveBelow = 1 / 50, halveAbove = 1 / 36, halfSlow = 1 / 27, probeEvery = 30,
+    lean = false,
   } = {}) {
     this.tier = tier;
-    this.opts = { window, slow, fast, upAfter, halfRate, halveBelow, halveAbove, halfSlow, probeEvery };
+    this.opts = { window, slow, fast, upAfter, halfRate, halveBelow, halveAbove, halfSlow, probeEvery, canLean: lean };
+    this.lean = false;
     this.ceiling = TIER_ORDER.length - 1;
     this.enteredByUp = false;
     this.goodWindows = 0;
@@ -145,6 +164,7 @@ export class QualityGovernor {
     }
     if (o.halfRate && avg > o.halveBelow && avg <= o.halveAbove) return this.halve();
     if (avg > (o.halfRate ? o.halfSlow : o.slow) && i > 0) {
+      if (o.canLean && !this.lean && this.tier === 'mid') return this.goLean();
       if (this.enteredByUp) this.ceiling = i - 1;
       return this.change(TIER_ORDER[i - 1], false);
     }
@@ -176,6 +196,12 @@ export class QualityGovernor {
       this.hold(0.5);
     }
     return null;
+  }
+
+  goLean() {
+    this.lean = true;
+    this.opts.halfRate = true;
+    return this.change(this.tier, false);
   }
 
   halve() {
