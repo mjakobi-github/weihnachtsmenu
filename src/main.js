@@ -28,6 +28,7 @@ import { SoundScape } from './audio.js';
 import { tween, wait, updateTweens, ease, clamp, damp, lerp } from './util.js';
 import { batchStatic, disposeUnused } from './batch.js';
 import { materialSwitch } from './cheapMaterials.js';
+import { bakeLights, ensureBakedAttributes, bakedUniforms } from './bakedLights.js';
 import { tierSettings, TIER_ORDER, QualityGovernor, FramePacer, guessTier, forcedTier, bloomSize, pixelRatioFor } from './quality.js';
 import { WALK, STAND, PIANO_STAND, ARMCHAIR_STAND, move as moveWalk, stepToward, pickFloor, findPath, prepareWalk } from './walk.js';
 import { createKeyboard } from './keyboard.js';
@@ -187,7 +188,7 @@ class App {
     this.governor = forced ? null : new QualityGovernor(this.tier, { halfRate: this.mobile });
     this.pixelRatio = this.tierPixelRatio();
     // ?fps: Bildraten-Anzeige; die App ist dann zum Messen über die Konsole als window.app erreichbar
-    if (new URLSearchParams(location.search).has('fps')) { this.fpsMeter = createFpsMeter(device.gpu); window.app = this; }
+    if (new URLSearchParams(location.search).has('fps')) { this.fpsMeter = createFpsMeter(device.gpu); window.app = this; this.bakedUniforms = bakedUniforms; }
     renderer.setPixelRatio(this.pixelRatio);
     renderer.setSize(window.innerWidth, window.innerHeight, false);
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -226,7 +227,7 @@ class App {
     // Shader. Ist die Tür hinter dem Gast zu, wird das Flurlicht zum Licht „aus der Hand“.
     this.handLight = room.hallLight;
     const tree = (this.tree = buildTree({ scene, pixelRatio: this.pixelRatio, glowTex: room.glowTex }));
-    // In der niedrigen Stufe fehlt dieses Licht; vor der Tür leuchtet dann das Baumlicht den Flur
+    // In der mittleren und niedrigen Stufe fehlt dieses Licht; vor der Tür leuchtet dann das Baumlicht den Flur
     // aus (der Baum ist hinter der geschlossenen Tür nicht zu sehen). Die Zahl der Lichter bleibt gleich.
     this.treeLight = tree.light;
     this.treeLightHome = { parent: tree.light.parent, pos: tree.light.position.clone(), color: tree.light.color.clone(), intensity: tree.light.intensity };
@@ -247,6 +248,7 @@ class App {
     this.optionalLights = room.optionalLights;
     setupFireShadows(renderer, scene, room.fireLight);
     this.setExtraLights(this.settings().extraLights);
+    this.setFireShadow(this.settings().fireShadow);
     // schwache Geräte: Kontaktschatten und Raumspiegelung kleiner vorberechnen (Laden geht schneller)
     const light = this.tier === 'low';
     bakeContactShadow(renderer, scene, {
@@ -257,7 +259,13 @@ class App {
       height: 0.2, res: light ? 256 : 512, blur: light ? 1.3 : 2.2, opacity: 0.85, circle: true,
     });
     captureRoomEnvironment(renderer, scene, new THREE.Vector3(TABLE.x, 1.55, TABLE.z + 0.2), { intensity: 0.9, size: light ? 128 : 256 });
-    if (!(import.meta.env.DEV && new URLSearchParams(location.search).has('nobatch'))) this.batchScene();
+    const moved = this.findMoved();
+    if (!(import.meta.env.DEV && new URLSearchParams(location.search).has('nobatch'))) this.batchScene(moved);
+    // Licht der Nebenlichter in die festen Teile backen; was sich bewegt, bekommt keins
+    const isStatic = (o) => { for (let p = o; p; p = p.parent) if (moved.has(p) || p.userData.dynamic) return false; return true; };
+    const bakeStart = performance.now();
+    this.updateBakedLight = bakeLights(scene, room.bakeLights, { isStatic });
+    if (import.meta.env.DEV) console.info(`[Licht gebacken] ${(performance.now() - bakeStart).toFixed(0)} ms`, this.updateBakedLight.stats);
     renderer.shadowMap.needsUpdate = true;
 
     // Umschlag auf dem Teller
@@ -280,6 +288,7 @@ class App {
     this.walkMarker.position.y = 0.014;
     this.walkMarker.visible = false;
     scene.add(this.walkMarker);
+    ensureBakedAttributes(scene);
 
     // Günstige Materialien für die niedrige Stufe; Spiegelung und Kontaktschatten sind schon
     // mit den vollen Materialien gerechnet
@@ -325,10 +334,10 @@ class App {
     document.addEventListener('visibilitychange', () => this.governor?.hold(1.5));
   }
 
-  // Unbewegliche Teile zusammenfassen (src/batch.js). Was sich bewegt, findet ein Probelauf:
-  // alle Updater zu mehreren Zeitpunkten und die Tür halb offen; was dabei seine Lage oder
-  // Sichtbarkeit ändert, bleibt einzeln. Tür und Uhrzeiger sind zusätzlich ausdrücklich markiert.
-  batchScene() {
+  // Was sich bewegt, findet ein Probelauf: alle Updater zu mehreren Zeitpunkten und die Tür halb
+  // offen; was dabei seine Lage oder Sichtbarkeit ändert, bleibt beim Zusammenfassen einzeln und
+  // bekommt kein vorberechnetes Licht. Tür und Uhrzeiger sind zusätzlich ausdrücklich markiert.
+  findMoved() {
     const scene = this.scene;
     const seen = new Map();
     scene.updateMatrixWorld(true);
@@ -341,6 +350,12 @@ class App {
     for (const t of [0.37, 1.91, 4.6, 7.3, 12.9]) { for (const u of this.updaters) u(0.05, t); check(); }
     this.room.door.setOpen(0.6); check();
     this.room.door.setOpen(0);
+    return changed;
+  }
+
+  // Unbewegliche Teile zusammenfassen (src/batch.js)
+  batchScene(changed) {
+    const scene = this.scene;
     const regions = scene.children.filter((o) => o.isGroup).map((root) => ({ root }));
     regions.push({ root: scene, shallow: true, cell: 2.5 });
     const { before, after, dropped } = batchStatic(regions, { moved: (o) => changed.has(o) });
@@ -348,12 +363,15 @@ class App {
     if (import.meta.env.DEV) console.info(`[Zusammenfassen] ${before} Teile → ${after}, bewegt: ${changed.size}`);
   }
 
-  // Lampe, Türschein, Glutlicht und Feuerschatten an oder aus (ihr Glühen bleibt sichtbar)
+  // Lampe, Türschein, Glutlicht und Kerzenschein als echte Lichter oder vorberechnet (ihr Glühen bleibt sichtbar)
   setExtraLights(on) {
     for (const l of this.optionalLights) l.visible = on;
+    this.placeTreeLight();
+  }
+
+  setFireShadow(on) {
     this.fireLight.castShadow = on;
     this.renderer.shadowMap.needsUpdate = true;
-    this.placeTreeLight();
   }
 
   // Baumlicht am Baum oder, solange man ohne Flurlicht vor der geschlossenen Tür steht, im Flur
@@ -403,17 +421,20 @@ class App {
   // dazwischen wird kein Bild gezeigt. Die Programme bleiben am Material zwischengespeichert.
   async precompileTierVariants() {
     const q = this.settings();
-    const seen = new Set([`${q.extraLights}|${q.cheapMaterials}`]);
+    const key = (v) => `${v.extraLights}|${v.fireShadow}|${v.cheapMaterials}`;
+    const seen = new Set([key(q)]);
     const done = [];
     for (const name of TIER_ORDER) {
-      const v = this.settings(name), key = `${v.extraLights}|${v.cheapMaterials}`;
-      if (seen.has(key)) continue;
-      seen.add(key);
+      const v = this.settings(name);
+      if (seen.has(key(v))) continue;
+      seen.add(key(v));
       this.setExtraLights(v.extraLights);
+      this.setFireShadow(v.fireShadow);
       this.materials.set(v.cheapMaterials);
       done.push(this.compileScene());
     }
     this.setExtraLights(q.extraLights);
+    this.setFireShadow(q.fireShadow);
     this.materials.set(q.cheapMaterials);
     try { await Promise.all(done); } catch { /* nur Vorbereitung */ }
   }
@@ -423,6 +444,7 @@ class App {
     const q = this.settings(name);
     this.tier = name;
     this.setExtraLights(q.extraLights);
+    this.setFireShadow(q.fireShadow);
     this.materials.set(q.cheapMaterials);
     if (this.shadowFlicker !== q.shadowFlicker) {
       this.shadowFlicker = q.shadowFlicker;
@@ -919,6 +941,7 @@ class App {
       this.scene.add(ob.group);
       // dieselben Materialvarianten wie das geschlossene Buch und der übrige Raum
       this.materials.add(ob.group);
+      ensureBakedAttributes(ob.group);
       // Shader übersetzen, während das Buch angehoben wird (sonst stockt das Aufklappen);
       // aufgeschlagen, damit auch das Lesebändchen dabei ist, wie in compileScene() ins Ziel der Nachbearbeitung
       ob.setOpen(1);
@@ -1400,6 +1423,7 @@ class App {
     shaderTime.value = t;
     updateTweens(dt);
     for (const u of this.updaters) u(dt, t);
+    this.updateBakedLight(!this.settings().extraLights);
     this.updateFireShadow(t);
     this.envelope.update(dt);
 

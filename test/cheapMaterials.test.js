@@ -15,6 +15,12 @@ test('matte, nichtmetallische Flächen werden Lambert, Glänzendes bleibt', () =
   assert.equal(cheapVariant(wallpaper), null, 'Muster aus Glanz bleibt');
 });
 
+test('keepStandard: matte Fläche im starken Licht bleibt Standard', () => {
+  const m = new THREE.MeshStandardMaterial({ roughness: 0.95 });
+  m.userData.keepStandard = true;
+  assert.equal(cheapVariant(m), null);
+});
+
 test('glänzendes Physical-Material wird Standard ohne Klarlack', () => {
   const seal = new THREE.MeshPhysicalMaterial({ roughness: 0.4, clearcoat: 0.5 });
   const v = cheapVariant(seal);

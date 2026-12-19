@@ -211,6 +211,7 @@ export function buildRoom(ctx) {
     map: T.toTexture(brickCanvas), roughness: 0.95, color: 0x9a7a6a,
     bumpMap: T.toTexture(T.grayFrom(brickCanvas, { gamma: 0.5, blur: 1 }), { srgb: false }), bumpScale: 2.5,
   });
+  brickMat.userData.keepStandard = true; // bleibt auch in der niedrigen Stufe (src/cheapMaterials.js)
   const back = new THREE.Mesh(new THREE.PlaneGeometry(1.28, 1.0), brickMat);
   back.position.set(0, 0.5, 0.06);
   fp.add(back);
@@ -726,7 +727,7 @@ export function buildRoom(ctx) {
   scene.add(piano.group);
   updaters.push(...piano.updaters);
   // Kerzenschein an Anrichte und Pianino: schwache Lichter mit kurzer Reichweite, damit die Rückseite
-  // des Raums nicht im Dunkeln liegt (in der niedrigen Qualitätsstufe abgeschaltet, die Flammen bleiben)
+  // des Raums nicht im Dunkeln liegt (in der mittleren und niedrigen Qualitätsstufe vorberechnet, src/bakedLights.js)
   const backLight = (color, x, y, z, base, seed) => {
     const l = new THREE.PointLight(color, base, 4.2, 2);
     l.position.set(x, y, z);
@@ -862,9 +863,12 @@ export function buildRoom(ctx) {
     glowTex,
     fireLight,
     hallLight: hall.hallLight,
-    // Nebenlichter, die in der niedrigen Qualitätsstufe abgeschaltet werden (ihr Glühen bleibt);
-    // das Flurlicht vertritt dann das Baumlicht (main.js)
+    // Nebenlichter, die in der mittleren und niedrigen Qualitätsstufe abgeschaltet werden (ihr Glühen
+    // bleibt); das Flurlicht vertritt dann das Baumlicht (main.js)
     optionalLights: [fireFill, lampLight, hall.doorGlow, sideboardLight, pianoLight, hall.hallLight],
+    // ohne die echten Nebenlichter: ihr Licht vorberechnet (src/bakedLights.js); das Flurlicht nicht,
+    // es wird drinnen zum Handlicht und vor der Tür vom Baumlicht vertreten
+    bakeLights: { fire: [fireFill], side: [lampLight, hall.doorGlow, sideboardLight, pianoLight] },
     tableTopY: TABLE.h + 0.0015,
     // Fenstermitte (für den Blicktest) und der Start des Schlittenflugs
     windowCenter: new THREE.Vector3(ROOM.w / 2, winCenterY, winCenterZ),

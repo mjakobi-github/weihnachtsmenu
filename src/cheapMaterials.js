@@ -12,7 +12,10 @@ export const MATTE_METALNESS = 0.3;
 export function cheapVariant(m) {
   if (!m || !m.isMeshStandardMaterial) return null;
   // Mit Rauheits- oder Metall-Textur zeichnet erst der Glanz das Muster (Tapete, Maserung): bleibt
-  const matte = m.roughness >= MATTE_ROUGHNESS && m.metalness < MATTE_METALNESS && !m.roughnessMap && !m.metalnessMap;
+  // userData.keepStandard: Flächen direkt im starken Feuerschein (Ziegel im Feuerraum); die gleichmäßige
+  // Aufhellung (MATTE_SHEEN) bliche ihr dunkles Rot dort sichtbar aus
+  const matte = m.roughness >= MATTE_ROUGHNESS && m.metalness < MATTE_METALNESS && !m.roughnessMap && !m.metalnessMap
+    && !m.userData.keepStandard;
   if (matte) return toLambert(m);
   if (m.isMeshPhysicalMaterial) return toStandard(m);
   return null;

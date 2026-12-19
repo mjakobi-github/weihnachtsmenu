@@ -6,12 +6,13 @@ export const TIER_ORDER = ['low', 'mid', 'high'];
 export const TIERS = {
   // maxPixelRatio: Obergrenze der Renderauflösung, maxPixels: Obergrenze der gerenderten Bildpunkte
   // (große Tablets), msaa: Kantenglättung, bloomScale: Rechengröße des Leuchtens relativ zur CSS-Größe,
-  // shadowFlicker: Feuerschatten bewegt sich, extraLights: Feuerschatten, Glutlicht, Lampe, Türschein
-  // und Kerzenschein an Anrichte und Pianino als echte Lichter, haze: Hitzeflimmern über dem Feuer,
+  // fireShadow: Feuer wirft Schatten, shadowFlicker: Feuerschatten bewegt sich, extraLights: Glutlicht,
+  // Lampe, Türschein, Flurlicht und Kerzenschein an Anrichte und Pianino als echte Lichter (sonst als
+  // vorberechnetes Licht ohne Glanz, src/bakedLights.js), haze: Hitzeflimmern über dem Feuer,
   // cheapMaterials: matte Flächen als Lambert, kein Samtschimmer und Klarlack (src/cheapMaterials.js)
-  high: { maxPixelRatio: 2, maxPixels: Infinity, msaa: 4, bloomScale: 2, shadowFlicker: true, extraLights: true, haze: true, cheapMaterials: false },
-  mid: { maxPixelRatio: 1.5, maxPixels: Infinity, msaa: 4, bloomScale: 2, shadowFlicker: false, extraLights: true, haze: true, cheapMaterials: false },
-  low: { maxPixelRatio: 1, maxPixels: 400_000, msaa: 0, bloomScale: 1, shadowFlicker: false, extraLights: false, haze: false, cheapMaterials: true },
+  high: { maxPixelRatio: 2, maxPixels: Infinity, msaa: 4, bloomScale: 2, fireShadow: true, shadowFlicker: true, extraLights: true, haze: true, cheapMaterials: false },
+  mid: { maxPixelRatio: 1.5, maxPixels: Infinity, msaa: 4, bloomScale: 2, fireShadow: true, shadowFlicker: false, extraLights: false, haze: true, cheapMaterials: false },
+  low: { maxPixelRatio: 1, maxPixels: 400_000, msaa: 0, bloomScale: 1, fireShadow: false, shadowFlicker: false, extraLights: false, haze: false, cheapMaterials: true },
 };
 
 // Abweichungen auf Handys und Tablets. Gemessen auf einem Tablet mit Adreno 615 und einem Handy mit
