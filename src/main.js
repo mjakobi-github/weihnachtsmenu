@@ -328,7 +328,7 @@ class App {
     // Shader vorab übersetzen (parallel, wo der Browser es kann), damit es beim ersten Umsehen nicht ruckelt
     await this.compileScene();
     this.state = 'door';
-    this.pacer = new FramePacer({ maxFps: 60 });
+    this.pacer = new FramePacer({ maxFps: 60, roundUp: this.mobile });
     renderer.setAnimationLoop((ts) => this.frame(ts));
     tween(2.2, (k) => (this.finish.uniforms.uFade.value = k), ease.outCubic);
     // Lichter und Materialien der anderen Stufen im Hintergrund vorbereiten, damit ein Stufenwechsel nicht hakt
@@ -1415,6 +1415,7 @@ class App {
     // halber Takt vom Governor (Handys und Tablets, die die volle Rate nicht sicher schaffen)
     const halved = !!this.governor?.halved;
     if (!this.pacer.tick(ts, menu ? 1000 / 15 : throttled || halved ? 1000 / 30 : 0)) return;
+    this.governor?.setFrameBudget(this.pacer.interval / 1000);
     this.fpsMeter?.tick(ts, this);
     // Beim Wechsel zwischen gedrosselt und ungebremst kurz neu einschwingen lassen (kein Mischfenster)
     if (throttled !== !!this.wasThrottled) {

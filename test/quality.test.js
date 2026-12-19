@@ -225,6 +225,28 @@ test('Bildtakt: 144 Hz ergibt 72 Bilder/s, nie unter 60', () => {
   assert.equal(pace(new FramePacer(), 144, 3), 72);
 });
 
+test('Bildtakt mit roundUp (Handys): nie mehr als 60 Bilder/s, gleichmäßig', () => {
+  assert.equal(pace(new FramePacer({ roundUp: true }), 144, 3), 48);
+  assert.equal(pace(new FramePacer({ roundUp: true }), 120, 3), 60);
+  assert.equal(pace(new FramePacer({ roundUp: true }), 90, 3), 45);
+  assert.equal(pace(new FramePacer({ roundUp: true }), 60, 3), 60);
+  assert.equal(pace(new FramePacer({ roundUp: true }), 30, 3), 30);
+  const p = new FramePacer({ roundUp: true });
+  assert.equal(p.interval, 1000 / 60);
+  pace(p, 144, 3);
+  assert.ok(Math.abs(p.interval - 3000 / 144) < 0.01);
+});
+
+test('halber Takt: ein Handy, das 48 Bilder/s auf 144 Hz hält, bleibt bei voller Rate', () => {
+  const g = new QualityGovernor('high', { halfRate: true });
+  g.setFrameBudget(3 / 144);
+  assert.deepEqual(runDevice(g, 20, 3 / 144), []);
+  assert.equal(g.halved, false);
+  // schafft es den Takt nicht (38 fps), rendert es gleichmäßig mit halbem Takt
+  assert.deepEqual(runDevice(g, 20, 1 / 38), []);
+  assert.equal(g.halved, true);
+});
+
 test('Bildtakt: vor der ersten Messung wird jedes Bild gerendert', () => {
   const p = new FramePacer();
   for (let i = 0; i < 10; i++) assert.equal(p.tick(1000 + i * 1000 / 120), true);
@@ -298,4 +320,18 @@ test('Sparmodus: Einstellungen wie auf Handys, mittlere Stufe mit begrenzter Bil
   assert.ok(pr > pixelRatioFor('low', { dpr: 1, width: 1920, height: 1080 }));
   assert.equal(pixelRatioFor('mid', { dpr: 1, width: 1580, height: 790, settings: mid }), 0.74);
   assert.equal(pixelRatioFor('mid', { dpr: 1, width: 1920, height: 1080 }), 1);
+});
+
+test('Bildtakt: dauert ein Bild länger als ein Bildwechsel, wird der verspätete Rückruf gerendert', () => {
+  const p = new FramePacer({ roundUp: true });
+  pace(p, 90, 2);
+  // 90 Hz, jedes zweite Bild; jedes gerenderte Bild verzögert den folgenden Rückruf auf 22,2 ms
+  let ts = 5000, rendered = 0;
+  for (let i = 0; i < 90; i++) {
+    const r = p.tick(ts);
+    if (r) rendered++;
+    ts += r ? 2000 / 90 : 1000 / 90;
+  }
+  const seconds = (ts - 5000) / 1000;
+  assert.ok(rendered / seconds > 44, `${(rendered / seconds).toFixed(1)} Bilder/s`);
 });

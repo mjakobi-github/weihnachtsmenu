@@ -106,6 +106,7 @@ export class QualityGovernor {
   } = {}) {
     this.tier = tier;
     this.opts = { window, slow, fast, upAfter, halfRate, halveBelow, halveAbove, halfSlow, probeEvery, canLean: lean };
+    this.fullRate = { slow, fast, halveBelow };
     this.lean = false;
     this.ceiling = TIER_ORDER.length - 1;
     this.enteredByUp = false;
@@ -114,6 +115,15 @@ export class QualityGovernor {
     this.probing = false;
     this.sinceProbe = 0;
     this.hold(1.5);
+  }
+
+  // Abstand der Bilder bei voller Rate in Sekunden (FramePacer.interval). Gibt der Bildtakt weniger als
+  // 60 Bilder/s vor (144 Hz auf Handys: 48), gelten die Schwellen für die volle Rate entsprechend
+  // gestreckt: ein Gerät, das den Takt hält, ist nicht zu langsam.
+  setFrameBudget(seconds) {
+    const k = Math.max(1, seconds * 60);
+    const f = this.fullRate, o = this.opts;
+    o.slow = f.slow * k; o.fast = f.fast * k; o.halveBelow = f.halveBelow * k;
   }
 
   // Messung für eine Weile aussetzen (Laden, Shader-Übersetzung, Tab war im Hintergrund)
@@ -224,28 +234,31 @@ export class QualityGovernor {
   }
 }
 
-// Bildtakt: begrenzt auf höchstens maxFps, indem bei schnellen Displays nur jeder n-te
+// Bildtakt: begrenzt auf etwa maxFps, indem bei schnellen Displays nur jeder n-te
 // Rückruf gerendert wird (ganzzahlig, damit der Abstand gleichmäßig bleibt: 120 Hz → 60,
-// 144 Hz → 72, 90 Hz bleibt 90). Mit minInterval lässt sich zusätzlich drosseln (Menü).
+// 144 Hz → 72, 90 Hz bleibt 90). Mit roundUp (Handys und Tablets) wird nie mehr als maxFps
+// gerendert, das hält das Gerät kühler: 144 Hz → 48, 90 Hz → 45, 120 Hz → 60.
+// Mit minInterval lässt sich zusätzlich drosseln (Menü).
 export class FramePacer {
-  constructor({ maxFps = 60, sampleSize = 60 } = {}) {
+  constructor({ maxFps = 60, sampleSize = 60, roundUp = false } = {}) {
     this.maxFps = maxFps;
+    this.roundUp = roundUp;
     this.sampleSize = sampleSize;
     this.deltas = [];
     this.refreshMs = 0;
     this.divisor = 1;
-    this.count = 0;
     this.lastTs = null;
     this.lastRender = -Infinity;
   }
 
-  // Für jeden Bildrückruf aufrufen; true heißt: dieses Bild rendern
+  // Für jeden Bildrückruf aufrufen; true heißt: dieses Bild rendern.
+  // Nach der Zeit seit dem letzten gerenderten Bild, nicht nach der Zahl der Rückrufe: dauert ein Bild
+  // länger als ein Bildwechsel, kommt der nächste Rückruf später und wird dann gleich gerendert.
   tick(ts, minInterval = 0) {
     if (this.lastTs !== null) this.measure(ts - this.lastTs);
     this.lastTs = ts;
-    if (++this.count < this.divisor) return false;
-    if (ts - this.lastRender < minInterval - this.refreshMs / 2) return false;
-    this.count = 0;
+    const wait = Math.max(minInterval, this.refreshMs ? this.interval : 0);
+    if (ts - this.lastRender < wait - this.refreshMs / 2) return false;
     this.lastRender = ts;
     return true;
   }
@@ -259,6 +272,12 @@ export class FramePacer {
     this.refreshMs = sorted[Math.floor(sorted.length * 0.2)];
     this.deltas = [];
     const hz = 1000 / this.refreshMs;
-    this.divisor = Math.max(1, Math.floor(hz / this.maxFps + 0.05));
+    const r = hz / this.maxFps;
+    this.divisor = Math.max(1, this.roundUp ? Math.ceil(r - 0.05) : Math.floor(r + 0.05));
+  }
+
+  // Abstand der gerenderten Bilder in ms ohne zusätzliche Drosselung (vor der ersten Messung 1/maxFps)
+  get interval() {
+    return this.refreshMs ? this.divisor * this.refreshMs : 1000 / this.maxFps;
   }
 }
