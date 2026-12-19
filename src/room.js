@@ -15,6 +15,7 @@ import { buildSideboard, SIDEBOARD } from './sideboard.js';
 import { buildPiano } from './piano.js';
 import { doorWreath, mistletoe } from './doordecor.js';
 import { nightBackdrop, moonLight, moonHit } from './outside.js';
+import { snowman } from './snowman.js';
 
 export const ROOM = { w: 8, d: 10, h: 3.2 };
 export const DOOR = { x: 0, z: 5, w: 1.1, h: 2.3, transomTop: 2.72 };
@@ -543,6 +544,16 @@ export function buildRoom(ctx) {
     f.position.set(x, -0.6, z);
     f.rotation.y = seed;
     scene.add(f);
+  }
+  // Schneemann im Garten, im Ausblick des ersten Fensters zwischen den Tannen; er schaut zum Haus.
+  // Der Mond steht hinter ihm und säumt ihn oben mit Licht, vorne trifft ihn der Schein der Fenster.
+  {
+    const pos = new THREE.Vector3(6.9, 0.19, -1.6);
+    const moonAt = new THREE.Vector3(NIGHT.x, NIGHT.cy + (T.NIGHT_MOON.v - 0.5) * NIGHT.size, winCenterZ + (T.NIGHT_MOON.u - 0.5) * NIGHT.size);
+    const sm = snowman({ moonDir: moonAt.sub(pos) });
+    sm.position.copy(pos);
+    sm.rotation.y = 0.23;
+    scene.add(sm);
   }
   // Rentierschlitten: fliegt einmal langsam vor dem Nachthimmel vorbei (gestartet von main.js),
   // hinter sich eine feine goldene Funkenspur
