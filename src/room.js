@@ -841,6 +841,7 @@ export function buildRoom(ctx) {
     table,
     piano,
     armchair: chair,
+    poemBook: decor.poemBook,
     candles,
     pixelRatioTargets: [embers.material, snow.material, lights.material, dust.material, table.lights.material],
     glowTex,

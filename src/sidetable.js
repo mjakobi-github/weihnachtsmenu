@@ -113,6 +113,9 @@ function spineCanvas(base, title, seed) {
   ctx.fillStyle = '#e0bd6c';
   ctx.save(); ctx.translate(W / 2, 0.3 * H); ctx.rotate(Math.PI / 2);
   ctx.font = `600 17px ${T.FONTS.fellSC}`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  // Längere Titel kleiner setzen, damit sie im Schild bleiben
+  const room = 0.16 * H - 10, wide = ctx.measureText(title).width;
+  if (wide > room) ctx.font = `600 ${Math.floor(17 * room / wide)}px ${T.FONTS.fellSC}`;
   ctx.fillText(title, 0, 0);
   ctx.restore();
   return c;
@@ -390,13 +393,15 @@ function oilLamp({ brassMat, glowTex }) {
 // ---------------------------------------------------------------- Zusammenbau
 export function buildSideTableDecor({ brassMat, glowTex, light }) {
   const group = new THREE.Group();
-  // Bücherstapel: unten Halbleder mit marmorierten Deckeln, oben Ganzleder mit Goldschnitt
-  const b1 = book({ w: 0.15, l: 0.21, h: 0.034, leather: [52, 70, 44], title: 'POEMS', seed: 21, boards: ['#3b4a6a', '#a8743c', '#6c2a22', '#d8c49a', '#24304a'] });
+  // Bücherstapel: unten Halbleder mit marmorierten Deckeln, oben der Gedichtband in Ganzleder
+  // mit Goldschnitt; ihn nimmt man im Sessel zum Lesen in die Hand (bleibt deshalb beweglich)
+  const b1 = book({ w: 0.15, l: 0.21, h: 0.034, leather: [52, 70, 44], title: 'DICKENS', seed: 21, boards: ['#3b4a6a', '#a8743c', '#6c2a22', '#d8c49a', '#24304a'] });
   b1.position.set(0.035, 0, 0.07);
   b1.rotation.y = 0.18;
-  const b2 = book({ w: 0.12, l: 0.17, h: 0.026, leather: [92, 26, 20], title: 'DICKENS', seed: 33, gilt: true, ribbon: { color: 0x7a1018, drop: 0.034 } });
+  const b2 = book({ w: 0.12, l: 0.17, h: 0.026, leather: [92, 26, 20], title: 'GEDICHTE', seed: 33, gilt: true, ribbon: { color: 0x7a1018, drop: 0.034 } });
   b2.position.set(0.045, 0.034, 0.075);
   b2.rotation.y = 0.42;
+  b2.userData.dynamic = true;
   group.add(b1, b2);
 
   const lamp = oilLamp({ brassMat, glowTex });
@@ -412,5 +417,5 @@ export function buildSideTableDecor({ brassMat, glowTex, light }) {
     lamp.shadeMat.color.copy(lamp.shadeMat.userData.base).multiplyScalar(f);
     light.intensity = base * f;
   };
-  return { group, update };
+  return { group, update, poemBook: b2 };
 }
