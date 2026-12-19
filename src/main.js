@@ -27,7 +27,8 @@ import { shaderTime, FinishShader } from './effects.js';
 import { SoundScape } from './audio.js';
 import { tween, wait, updateTweens, ease, clamp, damp, lerp } from './util.js';
 import { batchStatic, disposeUnused } from './batch.js';
-import { TIERS, QualityGovernor, FramePacer, guessTier, forcedTier, bloomSize, pixelRatioFor } from './quality.js';
+import { materialSwitch } from './cheapMaterials.js';
+import { TIERS, TIER_ORDER, QualityGovernor, FramePacer, guessTier, forcedTier, bloomSize, pixelRatioFor } from './quality.js';
 import { WALK, STAND, PIANO_STAND, ARMCHAIR_STAND, move as moveWalk, stepToward, pickFloor, findPath, prepareWalk } from './walk.js';
 import { createKeyboard } from './keyboard.js';
 import { lightCandles } from './candles.js';
@@ -277,6 +278,11 @@ class App {
     this.walkMarker.visible = false;
     scene.add(this.walkMarker);
 
+    // Günstige Materialien für die niedrige Stufe; Spiegelung und Kontaktschatten sind schon
+    // mit den vollen Materialien gerechnet
+    this.materials = materialSwitch(scene);
+    this.materials.set(TIERS[this.tier].cheapMaterials);
+
     // Nachbearbeitung
     const size = renderer.getDrawingBufferSize(new THREE.Vector2());
     const rt = new THREE.WebGLRenderTarget(size.x, size.y, { type: THREE.HalfFloatType, samples: TIERS[this.tier].msaa });
@@ -311,8 +317,8 @@ class App {
     this.pacer = new FramePacer({ maxFps: 60 });
     renderer.setAnimationLoop((ts) => this.frame(ts));
     tween(2.2, (k) => (this.finish.uniforms.uFade.value = k), ease.outCubic);
-    // Variante mit der anderen Lichterzahl im Hintergrund vorbereiten, damit ein Stufenwechsel nicht hakt
-    if (this.governor) this.precompileLightVariant();
+    // Lichter und Materialien der anderen Stufen im Hintergrund vorbereiten, damit ein Stufenwechsel nicht hakt
+    if (this.governor) this.precompileTierVariants();
     document.addEventListener('visibilitychange', () => this.governor?.hold(1.5));
   }
 
@@ -383,14 +389,23 @@ class App {
     return done;
   }
 
-  // Lichtzustand der anderen Stufe kurz einschalten, übersetzen und sofort zurück;
+  // Licht- und Materialzustand der anderen Stufen kurz einschalten, übersetzen und sofort zurück;
   // dazwischen wird kein Bild gezeigt. Die Programme bleiben am Material zwischengespeichert.
-  async precompileLightVariant() {
-    const on = TIERS[this.tier].extraLights;
-    this.setExtraLights(!on);
-    const done = this.compileScene();
-    this.setExtraLights(on);
-    try { await done; } catch { /* nur Vorbereitung */ }
+  async precompileTierVariants() {
+    const q = TIERS[this.tier];
+    const seen = new Set([`${q.extraLights}|${q.cheapMaterials}`]);
+    const done = [];
+    for (const name of TIER_ORDER) {
+      const v = TIERS[name], key = `${v.extraLights}|${v.cheapMaterials}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      this.setExtraLights(v.extraLights);
+      this.materials.set(v.cheapMaterials);
+      done.push(this.compileScene());
+    }
+    this.setExtraLights(q.extraLights);
+    this.materials.set(q.cheapMaterials);
+    try { await Promise.all(done); } catch { /* nur Vorbereitung */ }
   }
 
   // Qualitätsstufe übernehmen
@@ -398,6 +413,7 @@ class App {
     const q = TIERS[name];
     this.tier = name;
     this.setExtraLights(q.extraLights);
+    this.materials.set(q.cheapMaterials);
     if (this.shadowFlicker !== q.shadowFlicker) {
       this.shadowFlicker = q.shadowFlicker;
       this.fireLight.position.copy(this.fireLightBase);
