@@ -67,7 +67,7 @@ function collect() {
 }
 
 // ---------------------------------------------------------------- Ausgabe
-let current = { link: '', data: null };
+let current = { link: '', editLink: '', data: null };
 let runId = 0;
 
 async function update() {
@@ -81,7 +81,12 @@ async function update() {
   const code = await encodeMenu(data);
   if (id !== runId) return;
   const link = new URL(`./#m=${code}`, location.href).href;
-  current = { link, data };
+  const editUrl = new URL(location.href);
+  editUrl.hash = '';
+  editUrl.searchParams.set('menu', code);
+  const editLink = editUrl.href;
+  current = { link, editLink, data };
+  history.replaceState(null, '', editLink);
   $('link').value = link;
   $('openLink').href = link;
 
@@ -130,9 +135,24 @@ function flash(btn, text) {
   btn.textContent = text;
   setTimeout(() => { btn.textContent = old; }, 1600);
 }
+async function copy(text) {
+  try { await navigator.clipboard.writeText(text); return; } catch { /* Fallback */ }
+  const ta = document.createElement('textarea');
+  ta.value = text;
+  ta.setAttribute('readonly', '');
+  ta.style.position = 'fixed';
+  ta.style.opacity = '0';
+  document.body.appendChild(ta);
+  ta.select();
+  document.execCommand('copy');
+  ta.remove();
+}
 $('copyBtn').addEventListener('click', async (e) => {
-  try { await navigator.clipboard.writeText(current.link); }
-  catch { $('link').select(); document.execCommand('copy'); }
+  await copy(current.link);
+  flash(e.currentTarget, 'Kopiert ✓');
+});
+$('editBtn').addEventListener('click', async (e) => {
+  await copy(current.editLink);
   flash(e.currentTarget, 'Kopiert ✓');
 });
 if (navigator.share) {
@@ -165,7 +185,8 @@ $('jsonBtn').addEventListener('click', () => {
 // ---------------------------------------------------------------- Start
 async function start() {
   let data = null;
-  const param = menuParam(location.hash);
+  // Menü aus dem Link: editor.html?menu=… (Bearbeitungslink) oder editor.html#m=… (wie der Gästelink)
+  const param = new URLSearchParams(location.search).get('menu') || menuParam(location.hash);
   if (param) { try { data = await decodeMenu(param); } catch { /* kaputt → weiter */ } }
   if (!data) { try { data = JSON.parse(localStorage.getItem(DRAFT_KEY)); } catch { /* egal */ } }
   if (!data) {
