@@ -27,3 +27,18 @@ export function step(view, dir, perView) {
   const last = firstOfView(PAGE_COUNT - 1, perView);
   return Math.min(last, Math.max(first, view + dir * perView));
 }
+
+// Tipp auf eine Seite: nur das äußere Fünftel blättert (links zurück, rechts weiter),
+// side = 'left' | 'right' | 'single'; u = Lage innerhalb dieser Seite (0 … 1)
+export function tapTurn(u, side) {
+  if (u < 0.2 && side !== 'right') return -1;
+  if (u > 0.8 && side !== 'left') return 1;
+  return 0;
+}
+
+// Waagrechtes Wischen mit Finger oder Stift blättert; mit der Maus wird so Text markiert
+export function swipeTurn(dx, dy, pointerType) {
+  if (pointerType === 'mouse') return 0;
+  if (Math.abs(dx) > 40 && Math.abs(dx) > Math.abs(dy) * 1.5) return dx < 0 ? 1 : -1;
+  return 0;
+}

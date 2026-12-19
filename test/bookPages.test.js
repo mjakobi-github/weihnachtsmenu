@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { PAGE_COUNT, pageHTML, firstOfView, step } from '../src/bookPages.js';
+import { PAGE_COUNT, pageHTML, firstOfView, step, tapTurn, swipeTurn } from '../src/bookPages.js';
 
 test('Titelblatt und vier Gedichtseiten', () => {
   assert.equal(PAGE_COUNT, 5);
@@ -28,4 +28,24 @@ test('Blättern bleibt an den Rändern stehen', () => {
   assert.equal(step(4, 1, 1), 4);
   assert.equal(step(0, -1, 1), 0);
   assert.equal(step(0, 1, 1), 1);
+});
+
+test('Tipp blättert nur am äußeren Rand der angetippten Seite', () => {
+  // u: Lage des Tipps innerhalb der angetippten Seite (0 = links, 1 = rechts)
+  assert.equal(tapTurn(0.1, 'left'), -1);
+  assert.equal(tapTurn(0.5, 'left'), 0);
+  assert.equal(tapTurn(0.9, 'left'), 0); // Falz, nicht Rand
+  assert.equal(tapTurn(0.1, 'right'), 0);
+  assert.equal(tapTurn(0.9, 'right'), 1);
+  assert.equal(tapTurn(0.1, 'single'), -1);
+  assert.equal(tapTurn(0.5, 'single'), 0);
+  assert.equal(tapTurn(0.9, 'single'), 1);
+});
+
+test('Wischen blättert mit Finger oder Stift, Ziehen mit der Maus markiert nur Text', () => {
+  assert.equal(swipeTurn(-80, 5, 'touch'), 1);
+  assert.equal(swipeTurn(80, 5, 'pen'), -1);
+  assert.equal(swipeTurn(-80, 5, 'mouse'), 0);
+  assert.equal(swipeTurn(-30, 0, 'touch'), 0);
+  assert.equal(swipeTurn(-60, 80, 'touch'), 0); // eher senkrecht: scrollen
 });

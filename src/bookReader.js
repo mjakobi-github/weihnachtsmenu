@@ -1,7 +1,7 @@
 // Der aufgeschlagene Gedichtband als HTML: Einzelseite auf schmalen oder hochkant gehaltenen
 // Bildschirmen, sonst Doppelseite; Blättern per Knopf, Pfeiltaste, Wischen oder Tipp an den Seitenrand.
 import * as T from './textures.js';
-import { PAGE_COUNT, pageHTML, firstOfView, step } from './bookPages.js';
+import { PAGE_COUNT, pageHTML, firstOfView, step, tapTurn, swipeTurn } from './bookPages.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -73,10 +73,12 @@ export function createBookReader({ onClose }) {
     if (!open || e.target.closest('.book-bar')) return;
     if (!e.target.closest('.book-spread')) { onClose(); return; }
     if (window.getSelection?.().toString()) return;
-    const r = ui.spread.getBoundingClientRect();
-    const u = (e.clientX - r.left) / r.width;
-    if (u < 0.2) turn(-1);
-    else if (u > 0.8) turn(1);
+    const pg = e.target.closest('.book-page');
+    if (!pg) return;
+    const r = pg.getBoundingClientRect();
+    const side = perView === 1 ? 'single' : pg === ui.left ? 'left' : 'right';
+    const dir = tapTurn((e.clientX - r.left) / r.width, side);
+    if (dir) turn(dir);
   });
   // Wischen (waagrecht; senkrecht scrollt eine lange Seite)
   let sx = null, sy = 0, swiped = false;
@@ -85,8 +87,9 @@ export function createBookReader({ onClose }) {
     if (sx === null) return;
     const dx = e.clientX - sx, dy = e.clientY - sy;
     sx = null;
-    if (Math.abs(dx) > 40 && Math.abs(dx) > Math.abs(dy) * 1.5) { swiped = true; turn(dx < 0 ? 1 : -1); }
-    else if (Math.abs(dx) + Math.abs(dy) > 12) swiped = true; // Ziehen oder Scrollen ist kein Tipp
+    const dir = swipeTurn(dx, dy, e.pointerType);
+    if (dir) { swiped = true; turn(dir); }
+    else if (Math.abs(dx) + Math.abs(dy) > 12) swiped = true; // Ziehen, Markieren oder Scrollen ist kein Tipp
   });
   window.addEventListener('resize', () => open && layout());
 
@@ -102,6 +105,8 @@ export function createBookReader({ onClose }) {
     },
     hide() {
       open = false;
+      // Fokus nicht auf einem ausgeblendeten Knopf lassen (sonst gehen W A S D im Sessel ins Leere)
+      if (ui.root.contains(document.activeElement)) document.activeElement.blur();
       ui.root.setAttribute('aria-hidden', 'true');
       ui.root.classList.remove('visible');
     },

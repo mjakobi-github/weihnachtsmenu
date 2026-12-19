@@ -477,7 +477,7 @@ body.at-piano .hint { bottom: calc(env(safe-area-inset-bottom) + clamp(110px, 26
 .book-screen.visible { transition: opacity .8s ease, visibility 0s; }
 .book-spread {
   display: flex;
-  width: min(calc(100vw - 24px), calc((100dvh - 150px) * 1.42), 920px);
+  width: min(calc(100vw - 24px), calc((100dvh - 150px - env(safe-area-inset-top) - env(safe-area-inset-bottom)) * 1.42), 920px);
   aspect-ratio: 1.42;
   overflow: hidden; /* sonst wächst das Buch mit einem langen Gedicht über das Seitenverhältnis hinaus */
   filter: drop-shadow(0 24px 50px rgba(0,0,0,.7));
@@ -485,7 +485,7 @@ body.at-piano .hint { bottom: calc(env(safe-area-inset-bottom) + clamp(110px, 26
   transition: transform 1s cubic-bezier(.2,.7,.2,1);
 }
 .book-screen.visible .book-spread { transform: none; }
-.book-spread.single { width: min(calc(100vw - 24px), calc((100dvh - 150px) * .71), 460px); aspect-ratio: .71; }
+.book-spread.single { width: min(calc(100vw - 24px), calc((100dvh - 150px - env(safe-area-inset-top) - env(safe-area-inset-bottom)) * .71), 460px); aspect-ratio: .71; }
 .book-spread.single .book-page.left { display: none; }
 .book-page {
   position: relative;
@@ -540,7 +540,8 @@ body.at-piano .hint { bottom: calc(env(safe-area-inset-bottom) + clamp(110px, 26
 /* niedrige Bildschirme (Handy quer): breitere Einzelseite, die in sich scrollt */
 @media (max-height: 539px) {
   .book-screen { padding-top: calc(env(safe-area-inset-top) + 12px); gap: 10px; }
-  .book-spread.single { width: min(calc(100vw - 24px), 560px); height: calc(100dvh - 90px); aspect-ratio: auto; }
+  /* seitlich Platz für die Knöpfe oben rechts lassen */
+  .book-spread.single { width: min(calc(100vw - 2 * 170px), 560px); min-width: min(300px, calc(100vw - 24px)); height: calc(100dvh - 90px - env(safe-area-inset-top) - env(safe-area-inset-bottom)); aspect-ratio: auto; }
 }
 .book-bar { display: flex; align-items: center; gap: 18px; }
 .book-bar .round-btn { width: 40px; height: 40px; font-size: 1.5rem; line-height: 1; font-family: var(--serif); }
