@@ -1346,10 +1346,11 @@ function buildTable({ woodMat, brassMat, goldMat, candleMat, glowTex, guestName 
   };
   const myPlace = place(0, 0.38, 0, false);
   // Seitliche Gedecke neben (nicht auf) dem Tischläufer
-  // Gast links schaut nach +x (zur Tischmitte), Gast rechts nach -x
+  // Gast links schaut nach +x (zur Tischmitte), Gast rechts nach -x: das Gedeck ist so gedreht,
+  // dass seine Vorderkante (lokal +z) zum Gast zeigt, Glas und Dessertlöffel zur Tischmitte
   // Ihre Servietten liegen schräg auf dem Teller, die des Gastes links neben der Gabel
   for (const sx of [-1, 1]) {
-    const pl = place(sx * 0.5, 0.16, -sx * Math.PI / 2, true);
+    const pl = place(sx * 0.5, 0.16, sx * Math.PI / 2, true);
     const n = napkin();
     n.position.y = 0.0095;
     n.rotation.y = 0.55 * sx;
