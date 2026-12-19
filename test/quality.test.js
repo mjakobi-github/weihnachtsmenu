@@ -164,8 +164,8 @@ test('halber Takt: Aufstieg nur aus der vollen Rate', () => {
   assert.equal(g.halved, false);
 });
 
-test('Stufen auf Handys und Tablets: ohne MSAA, Mittelstufe mit günstigen Materialien', () => {
-  assert.equal(tierSettings('high', { mobile: true }).msaa, 0);
+test('Stufen auf Handys und Tablets: weniger MSAA, Mittelstufe mit günstigen Materialien', () => {
+  assert.equal(tierSettings('high', { mobile: true }).msaa, 2);
   assert.equal(tierSettings('mid', { mobile: true }).msaa, 0);
   assert.equal(tierSettings('mid', { mobile: true }).cheapMaterials, true);
   assert.equal(tierSettings('high', { mobile: true }).cheapMaterials, false);

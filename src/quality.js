@@ -15,11 +15,12 @@ export const TIERS = {
 };
 
 // Abweichungen auf Handys und Tablets. Gemessen auf einem Tablet mit Adreno 615 und einem Handy mit
-// Adreno 735: 4× MSAA kostet dort rund ein Fünftel bis zwei Drittel der Bildzeit, Samtschimmer und
-// Klarlack mit allen Lichtern verdoppeln sie auf dem Tablet. Auf dem kleinen Bildschirm fehlt die
-// Kantenglättung kaum; die Mittelstufe rechnet matte Flächen wie die niedrige als Lambert.
+// Adreno 735: 4× MSAA kostet dort rund ein Drittel bis zwei Drittel der Bildzeit, 2× etwa ein Drittel
+// davon; Samtschimmer und Klarlack mit allen Lichtern verdoppeln sie auf dem Tablet. Die hohe Stufe
+// glättet Kanten deshalb nur zweifach (Besteck und Tellerrand bleiben ruhig), die mittlere gar nicht
+// und rechnet matte Flächen wie die niedrige als Lambert.
 export const MOBILE_TIERS = {
-  high: { msaa: 0 },
+  high: { msaa: 2 },
   mid: { msaa: 0, cheapMaterials: true },
   low: {},
 };
