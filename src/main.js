@@ -907,9 +907,19 @@ class App {
     setHint('');
     const book = this.room.poemBook;
     if (!this.openBookModel) {
-      this.openBookModel = buildOpenBook(book);
-      this.openBookModel.group.visible = false;
-      this.scene.add(this.openBookModel.group);
+      const ob = (this.openBookModel = buildOpenBook(book));
+      this.scene.add(ob.group);
+      // dieselben Materialvarianten wie das geschlossene Buch und der übrige Raum
+      this.materials.add(ob.group);
+      // Shader übersetzen, während das Buch angehoben wird (sonst stockt das Aufklappen);
+      // aufgeschlagen, damit auch das Lesebändchen dabei ist, wie in compileScene() ins Ziel der Nachbearbeitung
+      ob.setOpen(1);
+      const r = this.renderer, prev = r.getRenderTarget();
+      r.setRenderTarget(this.composer.readBuffer);
+      r.compileAsync(ob.group, this.camera, this.scene).catch(() => {});
+      r.setRenderTarget(prev);
+      ob.setOpen(0);
+      ob.group.visible = false;
     }
     const ob = this.openBookModel;
     this.bookRest = { parent: book.parent, pos: book.position.clone(), quat: book.quaternion.clone() };

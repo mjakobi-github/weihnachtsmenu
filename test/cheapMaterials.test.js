@@ -63,3 +63,27 @@ test('Umschalter tauscht geteilte Materialien einmal und stellt sie wieder her',
   assert.equal(a.material, cloth);
   assert.equal(b.material, cloth);
 });
+
+test('nachträglich erfasste Meshes bekommen sofort die Variante und teilen sie', () => {
+  const scene = new THREE.Scene();
+  const paper = new THREE.MeshStandardMaterial({ roughness: 0.9 });
+  const g = new THREE.BoxGeometry();
+  const early = new THREE.Mesh(g, paper);
+  scene.add(early);
+  const sw = materialSwitch(scene);
+  sw.set(true);
+  const book = new THREE.Group();
+  const late = new THREE.Mesh(g, paper);
+  const own = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ roughness: 0.95 }));
+  book.add(late, own);
+  sw.add(book);
+  assert.ok(late.material.isMeshLambertMaterial, 'gleich in der günstigen Variante');
+  assert.equal(late.material, early.material, 'dieselbe Variante wie das früh erfasste Mesh');
+  assert.ok(own.material.isMeshLambertMaterial);
+  assert.equal(sw.count, 3);
+  sw.set(false);
+  assert.equal(late.material, paper, 'set() schaltet auch nachträglich Erfasstes um');
+  assert.ok(own.material.isMeshStandardMaterial);
+  sw.add(book);
+  assert.equal(sw.count, 3, 'doppelt Hinzugefügtes zählt nur einmal');
+});

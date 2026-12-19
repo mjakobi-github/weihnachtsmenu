@@ -70,23 +70,30 @@ function keepShaderPatch(next, m) {
 
 // Umschalter für alle Meshes einer Szene: set(true) setzt die günstigen Varianten ein,
 // set(false) die ursprünglichen. Jedes Material wird nur einmal ersetzt, auch wenn viele
-// Meshes es teilen. Was erst später in die Szene kommt, bleibt unberührt.
+// Meshes es teilen. Was erst später in die Szene kommt, erfasst add(root); es bekommt sofort
+// die Variante der aktuellen Stufe, bei geteilten Materialien dieselbe wie früher Erfasstes.
 export function materialSwitch(scene) {
   const variants = new Map();
-  const meshes = [];
-  scene.traverse((o) => {
-    if (!o.isMesh || Array.isArray(o.material)) return;
-    if (!variants.has(o.material)) variants.set(o.material, cheapVariant(o.material));
-    if (variants.get(o.material)) meshes.push([o, o.material]);
-  });
+  const meshes = new Map(); // Mesh → ursprüngliches Material
   let cheap = false;
+  const capture = (root) => {
+    root.traverse((o) => {
+      if (!o.isMesh || Array.isArray(o.material) || meshes.has(o)) return;
+      if (!variants.has(o.material)) variants.set(o.material, cheapVariant(o.material));
+      if (!variants.get(o.material)) return;
+      meshes.set(o, o.material);
+      if (cheap) o.material = variants.get(o.material);
+    });
+  };
+  capture(scene);
   return {
-    count: meshes.length,
+    get count() { return meshes.size; },
     get cheap() { return cheap; },
     set(on) {
       if (on === cheap) return;
       cheap = on;
       for (const [o, orig] of meshes) o.material = on ? variants.get(orig) : orig;
     },
+    add: capture,
   };
 }
