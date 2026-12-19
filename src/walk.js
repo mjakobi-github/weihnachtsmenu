@@ -18,7 +18,7 @@ export const OBSTACLES = [
   { x: -2.65, z: -3.25, r: 1.12, h: 2.7 }, // Weihnachtsbaum mit Geschenken
   { x0: -4, x1: -2.65, z0: -5, z1: -3.25, h: 2.7 }, // Ecke hinter dem Baum
   { x: 1.85, z: -3.3, r: 0.52, h: 1.2 }, // Ohrensessel
-  { x: 2.75, z: -2.6, r: 0.3, h: 1.1 }, // Beistelltisch mit Lampe
+  { x: 0.57, z: -3.44, r: 0.3, h: 1.1 }, // Beistelltisch mit Lampe (SIDE_TABLE in room.js)
   { x0: -1.25, x1: 1.25, z0: -5, z1: -3.95, h: 1.35 }, // Kamin mit Herdplatte und Kamingitter
   { x0: -4, x1: -3.44, z0: 1.73, z1: 3.47, h: 1.0 }, // Anrichte an der Westwand
   { x0: 1.43, x1: 2.97, z0: 4.3, z1: 5, h: 1.4 }, // Pianino an der Rückwand

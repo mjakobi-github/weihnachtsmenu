@@ -19,7 +19,7 @@ import { resolveMenu } from './menuSource.js';
 import { buildMenuCardHTML } from './menuCard.js';
 import EXAMPLE_MENU from '../public/menu.json';
 import * as T from './textures.js';
-import { buildRoom, TABLE, DOOR, FIREPLACE, ROOM, ARMCHAIR } from './room.js';
+import { buildRoom, TABLE, DOOR, FIREPLACE, ROOM, ARMCHAIR, SIDE_TABLE } from './room.js';
 import { setupFireShadows, bakeContactShadow, captureRoomEnvironment } from './lighting.js';
 import { buildTree } from './tree.js';
 import { buildEnvelope, ENV, CARD } from './envelope.js';
@@ -832,6 +832,12 @@ class App {
     const pos = g.localToWorld(new THREE.Vector3(0, 1.1, 0.12));
     const look = {};
     this.setLookAt(look, pos, g.localToWorld(new THREE.Vector3(-0.6, 0.85, 1.6)));
+    // Auf schmalen Bildschirmen so weit zur Seite drehen, dass der Beistelltisch mit dem
+    // Gedichtband am Bildrand bleibt (dort wird er angetippt)
+    const tan = Math.tan(THREE.MathUtils.degToRad(this.camera.fov / 2)) * this.camera.aspect;
+    const rel = angleDiff(look.yaw, Math.atan2(pos.x - SIDE_TABLE.x, pos.z - SIDE_TABLE.z));
+    const keep = Math.atan(0.7 * tan);
+    if (Math.abs(rel) > keep) look.yaw += rel - Math.sign(rel) * keep;
     return { pos, yaw: look.yaw, pitch: look.pitch };
   }
 
@@ -863,8 +869,8 @@ class App {
 
   armchairHint() {
     const coarse = window.matchMedia?.('(pointer: coarse)').matches;
-    if (coarse) setHint('Am Feuer ausruhen', '„Lesen“ nimmt den Gedichtband vom Tisch · zum Umsehen wischen');
-    else setHint('Am Feuer ausruhen', '„Lesen“ nimmt den Gedichtband vom Tisch · Maus ziehen zum Umsehen · Esc oder W A S D zum Aufstehen');
+    if (coarse) setHint('Am Feuer ausruhen', 'Gedichtband antippen zum Lesen · zum Umsehen wischen');
+    else setHint('Am Feuer ausruhen', 'Gedichtband anklicken zum Lesen · Maus ziehen zum Umsehen · Esc oder W A S D zum Aufstehen');
   }
 
   // ---------------------------------------------------------------- Gedichtband

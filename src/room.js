@@ -24,6 +24,9 @@ export const FIREPLACE = { z: -5 };
 export const PIANO_AT = { x: 2.2, z: 4.94 };
 // Ohrensessel rechts vom Kamin, zum Raum gedreht (yaw: Drehung um y, Sitzfläche zeigt nach (sin, cos))
 export const ARMCHAIR = { x: 1.85, z: -3.3, yaw: -0.85 };
+// Beistelltisch vorn rechts neben dem Sessel, zum Kamin hin: vom Sitzplatz aus im Blick;
+// gedreht, damit die Bücher zum Sessel liegen und die Lampe dahinter steht
+export const SIDE_TABLE = { x: 0.57, z: -3.44, yaw: 0.86 };
 export const SIDEBOARD_AT = { z: 2.6 };
 
 
@@ -732,7 +735,8 @@ export function buildRoom(ctx) {
   scene.add(chair);
   // Beistelltisch mit Buch und Lampe
   const side = new THREE.Group();
-  side.position.set(2.75, 0, -2.6);
+  side.position.set(SIDE_TABLE.x, 0, SIDE_TABLE.z);
+  side.rotation.y = SIDE_TABLE.yaw;
   scene.add(side);
   const st = new THREE.Mesh(new THREE.CylinderGeometry(0.25, 0.25, 0.03, 28), woodMat);
   st.position.y = 0.62; side.add(st);
@@ -742,7 +746,7 @@ export function buildRoom(ctx) {
   stb.position.y = 0.02; side.add(stb);
   // Bücherstapel und Petroleumlampe (src/sidetable.js); Licht sitzt in der Schirmmitte
   const lampLight = new THREE.PointLight(0xffb060, 1.6, 0, 2);
-  lampLight.position.set(2.67, 0.99, -2.66);
+  lampLight.position.set(-0.08, 0.99, -0.06).applyAxisAngle(new THREE.Vector3(0, 1, 0), SIDE_TABLE.yaw).add(new THREE.Vector3(SIDE_TABLE.x, 0, SIDE_TABLE.z));
   scene.add(lampLight);
   const decor = buildSideTableDecor({ brassMat, glowTex, light: lampLight });
   decor.group.position.y = 0.635;
