@@ -836,7 +836,7 @@ class App {
     // Gedichtband am Bildrand bleibt (dort wird er angetippt)
     const tan = Math.tan(THREE.MathUtils.degToRad(this.camera.fov / 2)) * this.camera.aspect;
     const rel = angleDiff(look.yaw, Math.atan2(pos.x - SIDE_TABLE.x, pos.z - SIDE_TABLE.z));
-    const keep = Math.atan(0.7 * tan);
+    const keep = Math.atan(0.8 * tan);
     if (Math.abs(rel) > keep) look.yaw += rel - Math.sign(rel) * keep;
     return { pos, yaw: look.yaw, pitch: look.pitch };
   }

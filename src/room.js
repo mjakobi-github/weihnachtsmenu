@@ -24,9 +24,9 @@ export const FIREPLACE = { z: -5 };
 export const PIANO_AT = { x: 2.2, z: 4.94 };
 // Ohrensessel rechts vom Kamin, zum Raum gedreht (yaw: Drehung um y, Sitzfläche zeigt nach (sin, cos))
 export const ARMCHAIR = { x: 1.85, z: -3.3, yaw: -0.85 };
-// Beistelltisch vorn rechts neben dem Sessel, zum Kamin hin: vom Sitzplatz aus im Blick;
+// Beistelltisch vorn links neben dem Sessel (vom Sitzenden aus), vom Sitzplatz aus im Blick;
 // gedreht, damit die Bücher zum Sessel liegen und die Lampe dahinter steht
-export const SIDE_TABLE = { x: 0.57, z: -3.44, yaw: 0.86 };
+export const SIDE_TABLE = { x: 1.24, z: -2.1, yaw: 2.18 };
 export const SIDEBOARD_AT = { z: 2.6 };
 
 
